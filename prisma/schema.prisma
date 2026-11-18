@@ -1,0 +1,178 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  DAPUR
+}
+
+enum OrderStatus {
+  DITERIMA
+  DIPROSES
+  SELESAI
+  DIBATALKAN
+}
+
+enum PaymentStatus {
+  BELUM_DIBAYAR
+  MENUNGGU
+  DIBAYAR
+  GAGAL
+  KEDALUWARSA
+  DIKEMBALIKAN
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Category {
+  id    String @id @default(cuid())
+  name  String
+  menus Menu[]
+}
+
+model Menu {
+  id          String      @id @default(cuid())
+  name        String
+  description String?
+  price       Int
+  image       String?
+  available   Boolean     @default(true)
+  categoryId  String
+  category    Category    @relation(fields: [categoryId], references: [id])
+  items       OrderItem[]
+}
+
+model Ingredient {
+  id          String                 @id @default(cuid())
+  name        String
+  unit        String
+  quantity    Int                    @default(0)
+  minimum     Int                    @default(0)
+  transactions InventoryTransaction[]
+  updatedAt   DateTime               @updatedAt
+}
+
+model InventoryTransaction {
+  id           String     @id @default(cuid())
+  ingredientId String
+  quantity     Int
+  note         String?
+  createdAt    DateTime   @default(now())
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id])
+}
+
+model Order {
+  id            String             @id @default(cuid())
+  number        String             @unique
+  serviceType   String
+  tableNumber   String?
+  note          String?
+  status        OrderStatus        @default(DITERIMA)
+  cancellationReason String?
+  trackingToken      String             @unique @default(cuid())
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  items         OrderItem[]
+  payment       Payment?
+  statusHistory OrderStatusHistory[]
+  checkoutIdempotency CheckoutIdempotency?
+}
+
+model CheckoutIdempotency {
+  key       String   @id
+  orderId   String   @unique
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  orderId   String
+  menuId    String
+  name      String
+  quantity  Int
+  unitPrice Int
+  order     Order  @relation(fields: [orderId], references: [id])
+  menu      Menu   @relation(fields: [menuId], references: [id])
+}
+
+model Payment {
+  id         String               @id @default(cuid())
+  orderId    String               @unique
+  method     String
+  amount     Int
+  status     PaymentStatus        @default(BELUM_DIBAYAR)
+  order      Order                @relation(fields: [orderId], references: [id])
+  transaction PaymentTransaction?
+}
+
+model PaymentTransaction {
+  id        String   @id @default(cuid())
+  paymentId String   @unique
+  gatewayId String   @unique
+  status    String
+  payload   Json?
+  expiresAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  payment   Payment  @relation(fields: [paymentId], references: [id])
+}
+
+model OrderStatusHistory {
+  id        String      @id @default(cuid())
+  orderId   String
+  status    OrderStatus
+  note      String?
+  createdAt DateTime    @default(now())
+  order     Order       @relation(fields: [orderId], references: [id])
+}
+
+model OperationalExpense {
+  id        String   @id @default(cuid())
+  category  String
+  name      String
+  amount    Int
+  date      DateTime
+  description String?
+  createdAt DateTime @default(now())
+}
+
+model DailyClosing {
+  id        String   @id @default(cuid())
+  date      DateTime
+  sales     Int
+  expenses  Int
+  net       Int
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String
+  detail    String
+  createdAt DateTime @default(now())
+}
+
+model StoreSetting {
+  id        String @id @default("store")
+  name      String
+  address   String?
+  openTime  String?
+  closeTime String?
+  qrUrl     String?
+}

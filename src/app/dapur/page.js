@@ -1,0 +1,214 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell, UtensilsCrossed } from "lucide-react";
+
+export default function KitchenPage() {
+  const router = useRouter();
+  const [orders, setOrders] = useState([]);
+  const [tab, setTab] = useState("ANTREAN");
+  const [voice, setVoice] = useState(true);
+  const [listening, setListening] = useState(false);
+  const [notice, setNotice] = useState("");
+  const geminiAudioRef = useRef(null);
+  const playbackTokenRef = useRef(0);
+  const ttsCacheRef = useRef(new Map());
+  const pendingTtsRef = useRef(new Map());
+  const lastManualSpeechRef = useRef({ id: null, locked: false });
+  const speechDebounceRef = useRef(null);
+
+  async function load() {
+    const response = await fetch("/api/orders", { cache: "no-store" });
+    const data = await response.json();
+    setOrders(data.orders || []);
+  }
+
+  useEffect(() => {
+    const timerLoad = window.setTimeout(load, 0);
+    const timer = setInterval(load, 4000);
+    return () => { window.clearTimeout(timerLoad); clearInterval(timer); };
+  }, []);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+  }
+
+  function toggleVoice() {
+    if (voice) {
+      playbackTokenRef.current++;
+      if (geminiAudioRef.current) {
+        geminiAudioRef.current.pause();
+        geminiAudioRef.current = null;
+      }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      setNotice("Suara dapur dimatikan");
+    }
+    setVoice((current) => !current);
+  }
+
+  async function changeStatus(order, status) {
+    const response = await fetch(`/api/orders/${order.id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
+    if (!response.ok) { setNotice((await response.json()).error); return; }
+    setNotice(`Pesanan ${order.number} diperbarui`);
+    load();
+  }
+
+  async function speak(order) {
+    if (!voice) {
+      setNotice("Suara dapur sedang dimatikan");
+      return;
+    }
+
+    const items = order.items.map((item) => `${item.quantity} ${item.name}`).join(", ");
+    const text = `Pesanan nomor ${order.number.replace("SP-", "")}. ${items}. ${order.note ? `Catatan dalam bahasa Indonesia: ${order.note}.` : ""}`;
+    if (lastManualSpeechRef.current.id === order.id && lastManualSpeechRef.current.locked) return;
+    lastManualSpeechRef.current = { id: order.id, locked: true };
+    if (speechDebounceRef.current) window.clearTimeout(speechDebounceRef.current);
+    speechDebounceRef.current = window.setTimeout(() => {
+      lastManualSpeechRef.current.locked = false;
+    }, 1200);
+    const playbackToken = ++playbackTokenRef.current;
+
+    if (geminiAudioRef.current) {
+      geminiAudioRef.current.pause();
+      geminiAudioRef.current.currentTime = 0;
+      geminiAudioRef.current = null;
+    }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+
+    let data = ttsCacheRef.current.get(text);
+    if (!data) {
+    try {
+      let pending = pendingTtsRef.current.get(text);
+      if (!pending) {
+        pending = fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        }).then(async (response) => {
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.error);
+          return payload;
+        }).finally(() => pendingTtsRef.current.delete(text));
+        pendingTtsRef.current.set(text, pending);
+      }
+      data = await pending;
+      ttsCacheRef.current.set(text, data);
+      if (ttsCacheRef.current.size > 100) {
+        ttsCacheRef.current.delete(ttsCacheRef.current.keys().next().value);
+      }
+    } catch (error) {
+      if (playbackToken !== playbackTokenRef.current) return;
+      browserFallback(text, error.message);
+      return;
+    }
+    }
+
+    if (playbackToken !== playbackTokenRef.current) return;
+    const audio = new Audio(`data:${data.mimeType};base64,${data.audioBase64}`);
+    geminiAudioRef.current = audio;
+    audio.onended = () => {
+      if (geminiAudioRef.current === audio) geminiAudioRef.current = null;
+    };
+    audio.onerror = () => {
+      if (geminiAudioRef.current === audio) {
+        geminiAudioRef.current = null;
+        browserFallback(text, "Audio Gemini tidak dapat diputar");
+      }
+    };
+
+    try {
+      await audio.play();
+      setNotice(`Pesanan ${order.number} dibacakan dengan Gemini TTS`);
+    } catch (error) {
+      if (geminiAudioRef.current === audio) {
+        geminiAudioRef.current = null;
+        browserFallback(text, error.message);
+      }
+    }
+  }
+
+  function browserFallback(text, reason) {
+    if (!("speechSynthesis" in window)) {
+      setNotice(`Suara Gemini tidak tersedia: ${reason}`);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "id-ID";
+    utterance.rate = 0.92;
+    const voices = window.speechSynthesis.getVoices();
+    const indonesianVoice = voices.find((voice) => /^id(-|_)/i.test(voice.lang)) ||
+      voices.find((voice) => voice.lang?.toLowerCase().startsWith("id"));
+    if (indonesianVoice) utterance.voice = indonesianVoice;
+    window.speechSynthesis.speak(utterance);
+    setNotice(`Gemini TTS tidak tersedia, menggunakan suara browser`);
+  }
+
+  function recognize() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) return setNotice("Browser tidak mendukung Speech Recognition");
+    const recognition = new SpeechRecognition();
+    recognition.lang = "id-ID";
+    recognition.onstart = () => setListening(true);
+    recognition.onend = () => setListening(false);
+    recognition.onresult = async (event) => {
+      const text = event.results[0][0].transcript.toLowerCase();
+      const match = text.match(/(?:pesanan|nomor)\s*(?:nomor\s*)?(\d+)/);
+      if (!match) return setNotice("Perintah tidak dikenali");
+      const order = orders.find((item) => item.number.endsWith(match[1]));
+      if (!order) return setNotice("Nomor pesanan tidak ditemukan");
+      if (text.includes("diproses")) changeStatus(order, "DIPROSES");
+      else if (text.includes("selesai")) changeStatus(order, "SELESAI");
+      else setNotice("Sebutkan \"diproses\" atau \"selesai\"");
+    };
+    recognition.start();
+  }
+
+  const queue = orders.filter((order) => ["DITERIMA", "DIPROSES"].includes(order.status));
+  const history = orders.filter((order) => ["SELESAI", "DIBATALKAN"].includes(order.status));
+  const received = orders.filter((order) => order.status === "DITERIMA").length;
+  const processing = orders.filter((order) => order.status === "DIPROSES").length;
+  const completed = orders.filter((order) => order.status === "SELESAI").length;
+  const visible = tab === "ANTREAN" ? queue : history;
+
+
+  return (
+    <main className="kitchen-shell">
+      <header className="kitchen-header">
+        <div className="brand"><div className="brand-mark"><UtensilsCrossed size={21} /></div><div><strong>SIPENYET</strong><span>Dashboard Dapur</span></div></div>
+        <div className="kitchen-actions"><button className={voice ? "voice-active" : ""} onClick={toggleVoice}>{voice ? <Volume2 size={19} /> : <VolumeX size={19} />}Suara {voice ? "Aktif" : "Off"}</button><button onClick={logout}><LogOut size={18} />Keluar</button></div>
+      </header>
+      <div className="kitchen-content">
+        <div className="kitchen-stat-grid">
+          <article><div className="stat-icon amber"><Bell size={21} /></div><div><span>Pesanan Baru</span><strong>{received}</strong></div></article>
+          <article><div className="stat-icon red"><ChefHat size={21} /></div><div><span>Sedang Diproses</span><strong>{processing}</strong></div></article>
+          <article><div className="stat-icon green"><CheckCircle2 size={21} /></div><div><span>Selesai</span><strong>{completed}</strong></div></article>
+        </div>
+        <div className="kitchen-toolbar">
+          <nav><button className={tab === "ANTREAN" ? "active" : ""} onClick={() => setTab("ANTREAN")}>Antrean Aktif <span>{queue.length}</span></button><button className={tab === "RIWAYAT" ? "active" : ""} onClick={() => setTab("RIWAYAT")}>Riwayat <span>{history.length}</span></button></nav>
+          <button className={`mic-button ${listening ? "listening" : ""}`} onClick={recognize}><Mic size={18} />{listening ? "Mendengarkan..." : "Perintah Suara"}</button>
+        </div>
+        {notice && <div className="kitchen-notice">{notice}</div>}
+        <section className="order-cards">
+          {visible.map((order) => (
+            <article className={`kitchen-order ${order.status.toLowerCase()}`} key={order.id}>
+              <header><div><span className={`order-status-dot ${order.status.toLowerCase()}`} />#{order.number}</div><time><Clock3 size={14} />{new Date(order.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</time></header>
+              <div className="kitchen-order-type">{order.serviceType === "DINE_IN" ? `Dine-in · Meja ${order.tableNumber}` : "Takeaway"}</div>
+              <div className="kitchen-items">{order.items.map((item) => <div key={item.menuId}><strong>{item.quantity}x</strong><span>{item.name}</span></div>)}</div>
+              {order.note && <div className="kitchen-note"><b>Catatan:</b> {order.note}</div>}
+              <footer>
+                <button className="sound-button" onClick={() => speak(order)}><Volume2 size={17} /><RotateCcw size={13} /></button>
+                {order.status === "DITERIMA" && <button className="process-button" onClick={() => changeStatus(order, "DIPROSES")}>Mulai Proses</button>}
+                {order.status === "DIPROSES" && <button className="finish-button" onClick={() => changeStatus(order, "SELESAI")}><CheckCircle2 size={17} />Selesai</button>}
+              </footer>
+            </article>
+          ))}
+          {!visible.length && <div className="kitchen-empty"><ChefHat size={40} /><h2>Tidak ada pesanan</h2><p>Pesanan baru akan muncul otomatis di sini.</p></div>}
+        </section>
+      </div>
+    </main>
+  );
+}

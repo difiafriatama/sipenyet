@@ -1,36 +1,68 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# SIPENYET
 
-## Getting Started
+Sistem pemesanan dan pengelolaan pesanan Ayam Penyet Barokah Bude Yani.
 
-First, run the development server:
+## Menjalankan
 
 ```bash
+npm install
+cp .env.example .env
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Akun Demo
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+- Admin: `admin@sipenyet.id` / `admin123`
+- Dapur: `dapur@sipenyet.id` / `dapur123`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Halaman
 
-## Learn More
+- Pelanggan: `/`
+- Checkout: `/checkout`
+- Login internal: `/login`
+- Dashboard admin: `/admin`
+- Dashboard dapur: `/dapur`
 
-To learn more about Next.js, take a look at the following resources:
+## Database
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Isi `DATABASE_URL` pada `.env`, lalu jalankan:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+npm run prisma:generate
+npm run prisma:migrate
+npm run prisma:seed
+```
 
-## Deploy on Vercel
+## Konfigurasi QRIS Dinamis
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Isi variabel berikut pada `.env` menggunakan kredensial gateway yang dipilih:
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```env
+PAYMENT_GATEWAY_BASE_URL="https://api-gateway.example.com"
+PAYMENT_GATEWAY_API_KEY="secret-key-gateway"
+PAYMENT_GATEWAY_WEBHOOK_SECRET="secret-verifikasi-webhook"
+```
+
+Saat checkout QRIS:
+
+1. Backend membuat transaksi QRIS baru untuk pesanan tersebut.
+2. Gateway mengembalikan `transactionId`, konten QR dinamis, dan batas waktu.
+3. QR ditampilkan pada halaman pembayaran pelanggan.
+4. Gateway mengirim webhook ke `/api/payments/webhook`.
+5. Backend memverifikasi secret/signature dan memperbarui status pembayaran.
+
+### Mode Beta TANPA Gateway Eksternal
+
+Untuk pengujian lokal, `.env` dapat memakai:
+
+```env
+PAYMENT_GATEWAY_MODE="BETA"
+PAYMENT_GATEWAY_API_KEY="beta-sipenyet"
+PAYMENT_GATEWAY_BASE_URL="http://localhost:3000"
+PAYMENT_GATEWAY_WEBHOOK_SECRET=""
+```
+
+Mode beta menghasilkan QR unik untuk setiap pesanan. Pada halaman status/pembayaran tersedia tombol:
+
+- `Simulasi Dibayar`
+- `Simulasi Gagal`

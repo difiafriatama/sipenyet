@@ -1,69 +1,117 @@
-import Image from "next/image";
+"use client";
 
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Search, ShoppingBag, Plus, Minus, ChevronRight, UtensilsCrossed } from "lucide-react";
 export default function Home() {
+  const router = useRouter();
+  const [menus, setMenus] = useState([]);
+  const [activeCategory, setActiveCategory] = useState("Semua");
+  const [search, setSearch] = useState("");
+  const [cart, setCart] = useState(() => {
+    if (typeof window === "undefined") return {};
+    try { return JSON.parse(localStorage.getItem("sipenyet_cart") || "{}"); } catch { return {}; }
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch("/api/menus", { cache: "no-store" });
+        const data = await response.json();
+        setMenus((data.menus || []).map((menu) => ({ ...menu, emoji: "🍽️" })));
+      } catch {}
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("sipenyet_cart", JSON.stringify(cart));
+  }, [cart]);
+
+  const categories = ["Semua", ...new Set(menus.map((menu) => menu.category))];
+  const filtered = menus.filter((menu) =>
+    (activeCategory === "Semua" || menu.category === activeCategory) &&
+    menu.name.toLowerCase().includes(search.toLowerCase())
+  );
+  const cartItems = Object.values(cart).filter((item) => item.quantity > 0);
+  const total = useMemo(() => cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0), [cartItems]);
+
+  function changeQuantity(menu, delta) {
+    setCart((current) => {
+      const quantity = (current[menu.id]?.quantity || 0) + delta;
+      if (quantity <= 0) {
+        const next = { ...current };
+        delete next[menu.id];
+        return next;
+      }
+      return { ...current, [menu.id]: { ...menu, quantity } };
+    });
+  }
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.js
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="customer-shell">
+      <header className="customer-header">
+        <div className="brand">
+          <div className="brand-mark"><UtensilsCrossed size={22} /></div>
+          <div><strong>SIPENYET</strong><span>Ayam Penyet Barokah</span></div>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+        <button className="icon-button" aria-label="Keranjang" onClick={() => router.push("/checkout")}>
+          <ShoppingBag size={21} /><span>{cartItems.reduce((sum, item) => sum + item.quantity, 0)}</span>
+        </button>
+      </header>
+
+      <section className="menu-hero">
+        <div>
+          <span className="eyebrow">Pesan langsung dari meja Anda</span>
+          <h1>Pilih menu favoritmu</h1>
+          <p>Rasa bintang lima, harga tetap bersahabat.</p>
         </div>
-      </main>
-    </div>
+        <div className="hero-art" aria-hidden="true">🍗</div>
+      </section>
+
+      <div className="search-row">
+        <div className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari menu..." /></div>
+      </div>
+
+      <nav className="category-tabs" aria-label="Kategori menu">
+        {categories.map((category) => (
+          <button key={category} className={activeCategory === category ? "active" : ""} onClick={() => setActiveCategory(category)}>{category}</button>
+        ))}
+      </nav>
+
+      <section className="menu-grid">
+        {filtered.map((menu) => (
+          <article className={`menu-card ${!menu.available ? "unavailable" : ""}`} key={menu.id}>
+            <div className="menu-image"><span>{menu.emoji}</span>{!menu.available && <b>Habis</b>}</div>
+            <div className="menu-info">
+              <span className="menu-category">{menu.category}</span>
+              <h2>{menu.name}</h2>
+              <p>{menu.description}</p>
+              <div className="menu-bottom">
+                <strong>Rp{menu.price.toLocaleString("id-ID")}</strong>
+                {menu.available && (
+                  cart[menu.id]?.quantity ? (
+                    <div className="quantity-control">
+                      <button onClick={() => changeQuantity(menu, -1)} aria-label={`Kurangi ${menu.name}`}><Minus size={15} /></button>
+                      <span>{cart[menu.id].quantity}</span>
+                      <button onClick={() => changeQuantity(menu, 1)} aria-label={`Tambah ${menu.name}`}><Plus size={15} /></button>
+                    </div>
+                  ) : (
+                    <button className="add-button" onClick={() => changeQuantity(menu, 1)} aria-label={`Tambah ${menu.name}`}><Plus size={18} /></button>
+                  )
+                )}
+              </div>
+            </div>
+          </article>
+        ))}
+      </section>
+
+      {cartItems.length > 0 && (
+        <button className="cart-bar" onClick={() => router.push("/checkout")}>
+          <div><span>{cartItems.reduce((sum, item) => sum + item.quantity, 0)} item</span><strong>Rp{total.toLocaleString("id-ID")}</strong></div>
+          <div>Lihat Keranjang <ChevronRight size={18} /></div>
+        </button>
+      )}
+    </main>
   );
 }
