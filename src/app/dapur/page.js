@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell, UtensilsCrossed } from "lucide-react";
+import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell } from "lucide-react";
+import { authFetch, clearTabSession, getTabRole } from "@/lib/client-auth";
 
 export default function KitchenPage() {
   const router = useRouter();
@@ -11,28 +12,59 @@ export default function KitchenPage() {
   const [voice, setVoice] = useState(true);
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
+  const [noticeError, setNoticeError] = useState(false);
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const geminiAudioRef = useRef(null);
   const playbackTokenRef = useRef(0);
   const ttsCacheRef = useRef(new Map());
   const pendingTtsRef = useRef(new Map());
   const lastManualSpeechRef = useRef({ id: null, locked: false });
   const speechDebounceRef = useRef(null);
+  const knownOrderIdsRef = useRef(null);
+  const autoSpeechOrderRef = useRef(null);
 
   async function load() {
-    const response = await fetch("/api/orders", { cache: "no-store" });
+    const response = await authFetch("/api/orders", { cache: "no-store" });
     const data = await response.json();
-    setOrders(data.orders || []);
+    const nextOrders = data.orders || [];
+    setOrders(nextOrders);
+
+    if (knownOrderIdsRef.current === null) {
+      knownOrderIdsRef.current = new Set(nextOrders.map((order) => order.id));
+      return;
+    }
+
+    const newOrder = [...nextOrders]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .find((order) =>
+        !knownOrderIdsRef.current.has(order.id) &&
+        ["DITERIMA", "DIPROSES"].includes(order.status)
+      );
+
+    knownOrderIdsRef.current = new Set(nextOrders.map((order) => order.id));
+    if (newOrder && autoSpeechOrderRef.current !== newOrder.id) {
+      autoSpeechOrderRef.current = newOrder.id;
+      speak(newOrder, false);
+      window.setTimeout(() => {
+        if (autoSpeechOrderRef.current === newOrder.id) autoSpeechOrderRef.current = null;
+      }, 500);
+    }
   }
 
   useEffect(() => {
+    if (getTabRole() !== "DAPUR") {
+      router.replace("/login");
+      return;
+    }
     const timerLoad = window.setTimeout(load, 0);
     const timer = setInterval(load, 4000);
     return () => { window.clearTimeout(timerLoad); clearInterval(timer); };
-  }, []);
+  }, [router]);
 
   async function logout() {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
+    await authFetch("/api/auth/logout", { method: "POST" });
+    clearTabSession();
+    router.replace("/login");
   }
 
   function toggleVoice() {
@@ -48,27 +80,55 @@ export default function KitchenPage() {
     setVoice((current) => !current);
   }
 
-  async function changeStatus(order, status) {
-    const response = await fetch(`/api/orders/${order.id}/status`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) });
-    if (!response.ok) { setNotice((await response.json()).error); return; }
-    setNotice(`Pesanan ${order.number} diperbarui`);
-    load();
+  async function changeStatus(order, status, reason) {
+    setUpdatingOrderId(order.id);
+    try {
+      const response = await authFetch(`/api/orders/${order.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, reason }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Status pesanan gagal diperbarui");
+      setOrders((current) => current.map((item) => item.id === order.id ? data.order : item));
+      setNoticeError(false);
+      setNotice(status === "DIPROSES"
+        ? `Pesanan ${order.number} mulai dimasak`
+        : status === "SELESAI"
+          ? `Pesanan ${order.number} selesai`
+          : `Pesanan ${order.number} ditolak`);
+    } catch (error) {
+      setNoticeError(true);
+      setNotice(error.message);
+    } finally {
+      setUpdatingOrderId(null);
+    }
   }
 
-  async function speak(order) {
+  function rejectOrder(order) {
+    if (!window.confirm(`Tolak pesanan ${order.number}?`)) return;
+    changeStatus(order, "DIBATALKAN", "Ditolak oleh Staf Dapur");
+  }
+
+  async function speak(order, manual = true) {
     if (!voice) {
       setNotice("Suara dapur sedang dimatikan");
       return;
     }
 
     const items = order.items.map((item) => `${item.quantity} ${item.name}`).join(", ");
-    const text = `Pesanan nomor ${order.number.replace("SP-", "")}. ${items}. ${order.note ? `Catatan dalam bahasa Indonesia: ${order.note}.` : ""}`;
-    if (lastManualSpeechRef.current.id === order.id && lastManualSpeechRef.current.locked) return;
-    lastManualSpeechRef.current = { id: order.id, locked: true };
-    if (speechDebounceRef.current) window.clearTimeout(speechDebounceRef.current);
-    speechDebounceRef.current = window.setTimeout(() => {
-      lastManualSpeechRef.current.locked = false;
-    }, 1200);
+    const table = order.serviceType === "DINE_IN" && order.tableNumber
+      ? ` Meja ${order.tableNumber}.`
+      : "";
+    const text = `Pesanan nomor ${order.number.replace("SP-", "")}.${table} ${items}.${order.note ? ` Catatan: ${order.note}.` : ""}`;
+    if (manual) {
+      if (lastManualSpeechRef.current.id === order.id && lastManualSpeechRef.current.locked) return;
+      lastManualSpeechRef.current = { id: order.id, locked: true };
+      if (speechDebounceRef.current) window.clearTimeout(speechDebounceRef.current);
+      speechDebounceRef.current = window.setTimeout(() => {
+        lastManualSpeechRef.current.locked = false;
+      }, 1200);
+    }
     const playbackToken = ++playbackTokenRef.current;
 
     if (geminiAudioRef.current) {
@@ -83,7 +143,7 @@ export default function KitchenPage() {
     try {
       let pending = pendingTtsRef.current.get(text);
       if (!pending) {
-        pending = fetch("/api/tts", {
+        pending = authFetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text }),
@@ -178,7 +238,7 @@ export default function KitchenPage() {
   return (
     <main className="kitchen-shell">
       <header className="kitchen-header">
-        <div className="brand"><div className="brand-mark"><UtensilsCrossed size={21} /></div><div><strong>SIPENYET</strong><span>Dashboard Dapur</span></div></div>
+        <div className="brand"><div className="brand-mark"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div><div><strong>SIPENYET</strong><span>Dashboard Dapur</span></div></div>
         <div className="kitchen-actions"><button className={voice ? "voice-active" : ""} onClick={toggleVoice}>{voice ? <Volume2 size={19} /> : <VolumeX size={19} />}Suara {voice ? "Aktif" : "Off"}</button><button onClick={logout}><LogOut size={18} />Keluar</button></div>
       </header>
       <div className="kitchen-content">
@@ -191,7 +251,7 @@ export default function KitchenPage() {
           <nav><button className={tab === "ANTREAN" ? "active" : ""} onClick={() => setTab("ANTREAN")}>Antrean Aktif <span>{queue.length}</span></button><button className={tab === "RIWAYAT" ? "active" : ""} onClick={() => setTab("RIWAYAT")}>Riwayat <span>{history.length}</span></button></nav>
           <button className={`mic-button ${listening ? "listening" : ""}`} onClick={recognize}><Mic size={18} />{listening ? "Mendengarkan..." : "Perintah Suara"}</button>
         </div>
-        {notice && <div className="kitchen-notice">{notice}</div>}
+        {notice && <div className={`kitchen-notice ${noticeError ? "error" : ""}`} role="status">{notice}</div>}
         <section className="order-cards">
           {visible.map((order) => (
             <article className={`kitchen-order ${order.status.toLowerCase()}`} key={order.id}>
@@ -201,8 +261,11 @@ export default function KitchenPage() {
               {order.note && <div className="kitchen-note"><b>Catatan:</b> {order.note}</div>}
               <footer>
                 <button className="sound-button" onClick={() => speak(order)}><Volume2 size={17} /><RotateCcw size={13} /></button>
-                {order.status === "DITERIMA" && <button className="process-button" onClick={() => changeStatus(order, "DIPROSES")}>Mulai Proses</button>}
-                {order.status === "DIPROSES" && <button className="finish-button" onClick={() => changeStatus(order, "SELESAI")}><CheckCircle2 size={17} />Selesai</button>}
+                {order.status === "DITERIMA" && <>
+                  <button className="reject-button" onClick={() => rejectOrder(order)} disabled={updatingOrderId === order.id}>Tolak</button>
+                  <button className="process-button" onClick={() => changeStatus(order, "DIPROSES")} disabled={updatingOrderId === order.id}>{updatingOrderId === order.id ? "Memproses..." : "Mulai Proses"}</button>
+                </>}
+                {order.status === "DIPROSES" && <button className="finish-button" onClick={() => changeStatus(order, "SELESAI")} disabled={updatingOrderId === order.id}><CheckCircle2 size={17} />{updatingOrderId === order.id ? "Memproses..." : "Selesai"}</button>}
               </footer>
             </article>
           ))}

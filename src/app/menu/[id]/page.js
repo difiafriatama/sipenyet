@@ -32,7 +32,7 @@ function MenuDetailContent() {
     <main className="status-page">
       <header className="simple-header"><button onClick={() => router.push("/menu")}><ArrowLeft size={20} /></button><h1>Detail Menu</h1><span /></header>
       <section className="status-card menu-detail-card">
-        <div className="menu-detail-emoji">{menu.emoji}</div>
+        <div className="menu-detail-emoji">{menu.image ? <img src={menu.image} alt={menu.name} /> : menu.emoji}</div>
         <span className="order-number">{menu.category}</span>
         <h2>{menu.name}</h2>
         <p>{menu.description}</p>

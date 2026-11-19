@@ -1,6 +1,7 @@
 import { deleteMenu, updateMenu } from "@/lib/store";
 import { getSession } from "@/lib/auth";
 import { pool } from "@/lib/db";
+import { updateMenuSchema } from "@/lib/menu-schema";
 
 export async function GET(_request, { params }) {
   const { id } = await params;
@@ -14,19 +15,21 @@ export async function GET(_request, { params }) {
 }
 
 export async function PATCH(request, { params }) {
-  const session = await getSession();
+  const session = await getSession(request);
   if (!session || session.role !== "ADMIN") return Response.json({ error: "Akses ditolak" }, { status: 403 });
   try {
     const { id } = await params;
-    const changes = await request.json();
+    const parsed = updateMenuSchema.safeParse(await request.json());
+    if (!parsed.success) return Response.json({ error: "Data menu tidak valid" }, { status: 400 });
+    const changes = parsed.data;
     return Response.json({ menu: await updateMenu(id, changes) });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 400 });
   }
 }
 
-export async function DELETE(_request, { params }) {
-  const session = await getSession();
+export async function DELETE(request, { params }) {
+  const session = await getSession(request);
   if (!session || session.role !== "ADMIN") return Response.json({ error: "Akses ditolak" }, { status: 403 });
   try {
     const { id } = await params;

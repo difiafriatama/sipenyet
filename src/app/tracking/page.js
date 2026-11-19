@@ -16,7 +16,7 @@ export default function TrackingPage() {
 
   return (
     <main className="login-page">
-      <section className="login-brand"><div className="brand-mark large">🍗</div><h1>SIPENYET</h1><p>Pelacakan pesanan pelanggan</p></section>
+      <section className="login-brand"><div className="brand-mark large"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div><h1>SIPENYET</h1><p>Pelacakan pesanan pelanggan</p></section>
       <section className="login-form-wrap">
         <form className="login-form" onSubmit={track}>
           <span className="eyebrow">Lacak Pesanan</span>

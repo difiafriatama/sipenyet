@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { UtensilsCrossed, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -23,6 +23,9 @@ export default function LoginPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+      if (!data.token) throw new Error("Sesi login tidak berhasil dibuat.");
+      sessionStorage.setItem("sipenyet_session", data.token);
+      sessionStorage.setItem("sipenyet_role", data.user.role);
       router.push(data.user.role === "ADMIN" ? "/admin" : "/dapur");
     } catch (error) { setError(error.message); }
     finally { setLoading(false); }
@@ -31,20 +34,20 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-brand">
-        <div className="brand-mark large"><UtensilsCrossed size={34} /></div>
+        <div className="brand-mark large"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div>
         <h1>SIPENYET</h1>
-        <p>Sistem Informasi Pemesanan Ayam Penyet Barokah Bude Yani</p>
+        <p>Sistem Informasi Pemesanan dan Pengelolaan Pesanan<br />Ayam Penyet Barokah Bude Yani</p>
       </section>
       <section className="login-form-wrap">
         <form className="login-form" onSubmit={login}>
           <span className="eyebrow">Portal Internal</span>
           <h2>Masuk ke akun</h2>
           <p>Kelola pesanan dan operasional warung</p>
-          <label>Email<input name="email" type="email" defaultValue="admin@sipenyet.id" required /></label>
-          <label>Password<div className="password-input"><input name="password" type={showPassword ? "text" : "password"} defaultValue="admin123" required /><button type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
+          <label>Email<input name="email" type="email" placeholder="Masukkan email" required /></label>
+          <label>Password<div className="password-input"><input name="password" type={showPassword ? "text" : "password"} placeholder="Masukkan password" required /><button type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
           {error && <p className="form-error">{error}</p>}
           <button className="primary-button" disabled={loading}>{loading ? "Memproses..." : "Masuk"}</button>
-          <div className="demo-accounts"><b>Akun demo:</b><span>Admin: admin@sipenyet.id / admin123</span><span>Dapur: dapur@sipenyet.id / dapur123</span></div>
+          <button type="button" className="customer-link" onClick={() => router.push("/")}>Halaman Pemesanan Pelanggan</button>
         </form>
       </section>
     </main>

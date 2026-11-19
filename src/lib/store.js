@@ -331,7 +331,7 @@ export async function saveOperation(type, payload) {
       await logAudit("BIAYA", `Mengubah biaya ${payload.name}`);
       return result.rows[0];
     }
-    const result = await pool.query(`INSERT INTO "OperationalExpense" ("id","category","name","amount","date") VALUES ($1,$2,$3,$4,$5) RETURNING *`, [randomUUID(), payload.category, payload.name, Number(payload.amount), payload.date]);
+    const result = await pool.query(`INSERT INTO "OperationalExpense" ("id","category","name","amount","date","description") VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [randomUUID(), payload.category, payload.name, Number(payload.amount), payload.date, payload.description || null]);
     await logAudit("BIAYA", `Menambahkan biaya ${payload.name}`);
     return result.rows[0];
   }

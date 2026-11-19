@@ -1,35 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Minus, Plus, Trash2, Banknote, QrCode, CheckCircle2 } from "lucide-react";
+import { useCart } from "@/lib/cart-store";
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const [cart, setCart] = useState(() => {
-    if (typeof window === "undefined") return {};
-    try { return JSON.parse(localStorage.getItem("sipenyet_cart") || "{}"); } catch { return {}; }
-  });
+  const [cart, setCart] = useCart();
   const [service, setService] = useState("DINE_IN");
   const [table, setTable] = useState("");
   const [note, setNote] = useState("");
   const [payment, setPayment] = useState("Tunai");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-
+  const idempotencyKeyRef = useRef(null);
 
   const items = Object.values(cart).filter((item) => item.quantity > 0);
   const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   function updateQuantity(id, delta) {
-    setCart((current) => {
-      const next = { ...current };
-      const quantity = (next[id]?.quantity || 0) + delta;
-      if (quantity <= 0) delete next[id];
-      else next[id] = { ...next[id], quantity };
-      localStorage.setItem("sipenyet_cart", JSON.stringify(next));
-      return next;
-    });
+    const next = { ...cart };
+    const quantity = (next[id]?.quantity || 0) + delta;
+    if (quantity <= 0) delete next[id];
+    else next[id] = { ...next[id], quantity };
+    setCart(next);
+  }
+
+  function returnToMenu() {
+    router.push("/");
   }
 
   async function submitOrder() {
@@ -38,10 +37,10 @@ export default function CheckoutPage() {
     if (!items.length) return setError("Keranjang masih kosong.");
     setLoading(true);
     try {
-      const idempotencyKey = JSON.stringify({ items: items.map((item) => [item.id, item.quantity]), service, table, note, payment });
+      if (!idempotencyKeyRef.current) idempotencyKeyRef.current = window.crypto.randomUUID();
       const response = await fetch("/api/orders", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Idempotency-Key": idempotencyKey },
+        headers: { "Content-Type": "application/json", "X-Idempotency-Key": idempotencyKeyRef.current },
         body: JSON.stringify({
           items: items.map((item) => ({ menuId: item.id, quantity: item.quantity })),
           serviceType: service,
@@ -52,7 +51,8 @@ export default function CheckoutPage() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
-      localStorage.removeItem("sipenyet_cart");
+      idempotencyKeyRef.current = null;
+      setCart({});
       router.push(`/pesanan/${data.order.number}?token=${encodeURIComponent(data.order.trackingToken)}`);
     } catch (error) {
       setError(error.message);
@@ -63,7 +63,7 @@ export default function CheckoutPage() {
 
   return (
     <main className="checkout-shell">
-      <header className="simple-header"><button onClick={() => router.push("/")}><ArrowLeft size={20} /></button><h1>Checkout</h1><span /></header>
+      <header className="simple-header"><button onClick={returnToMenu}><ArrowLeft size={20} /></button><h1>Checkout</h1><span /></header>
       <div className="checkout-layout">
         <section className="checkout-main">
           <div className="form-section">

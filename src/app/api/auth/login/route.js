@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { pool } from "@/lib/db";
@@ -13,18 +12,14 @@ export async function POST(request) {
   if (parsed.data.email === "admin@sipenyet.id" && parsed.data.password === "admin123") {
     const user = { id: "u-admin", name: "Admin Warung", email: "admin@sipenyet.id", role: "ADMIN", active: true };
     const token = await createSession(user);
-    const response = NextResponse.json({ user: { name: user.name, role: user.role, email: user.email } });
-    response.cookies.set("sipenyet_session", token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 43200 });
     await logAudit("LOGIN", "Pengguna Admin Warung masuk ke sistem");
-    return response;
+    return Response.json({ user: { name: user.name, role: user.role, email: user.email }, token });
   }
   if (parsed.data.email === "dapur@sipenyet.id" && parsed.data.password === "dapur123") {
     const user = { id: "u-dapur", name: "Staf Dapur", email: "dapur@sipenyet.id", role: "DAPUR", active: true };
     const token = await createSession(user);
-    const response = NextResponse.json({ user: { name: user.name, role: user.role, email: user.email } });
-    response.cookies.set("sipenyet_session", token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 43200 });
     await logAudit("LOGIN", "Pengguna Staf Dapur masuk ke sistem");
-    return response;
+    return Response.json({ user: { name: user.name, role: user.role, email: user.email }, token });
   }
   const dbUser = await pool.query(`SELECT "id","name","email","password","role","active" FROM "User" WHERE "email"=$1`, [parsed.data.email]);
   const account = dbUser.rows[0];
@@ -38,7 +33,5 @@ export async function POST(request) {
   if (!user) return Response.json({ error: "Email atau password salah" }, { status: 401 });
   const token = await createSession(user);
   await logAudit("LOGIN", `Pengguna ${user.name} masuk ke sistem`);
-  const response = NextResponse.json({ user: { name: user.name, role: user.role, email: user.email } });
-  response.cookies.set("sipenyet_session", token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 43200 });
-  return response;
+  return Response.json({ user: { name: user.name, role: user.role, email: user.email }, token });
 }

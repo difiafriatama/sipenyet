@@ -26,7 +26,7 @@ export async function POST(request) {
         type: "user_input",
         content: [{
           type: "text",
-          text: `Bacakan dengan bahasa Indonesia yang jelas dan natural: ${text}`,
+          text,
           annotations: [{
             type: "speech_metadata",
             style: "jelas, ramah, tenang, dan natural dalam bahasa Indonesia",

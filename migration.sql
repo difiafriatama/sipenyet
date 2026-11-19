@@ -58,8 +58,18 @@ CREATE TABLE "Order" (
   "note" TEXT,
   "status" "OrderStatus" NOT NULL DEFAULT 'DITERIMA',
   "cancellationReason" TEXT,
+  "trackingToken" TEXT NOT NULL UNIQUE,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updatedAt" TIMESTAMP(3) NOT NULL
+);
+
+CREATE TABLE "CheckoutIdempotency" (
+  "key" TEXT PRIMARY KEY,
+  "orderId" TEXT NOT NULL UNIQUE,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "CheckoutIdempotency_orderId_fkey"
+    FOREIGN KEY ("orderId") REFERENCES "Order"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
 );
 
 CREATE TABLE "OrderItem" (
@@ -109,6 +119,7 @@ CREATE TABLE "OperationalExpense" (
   "name" TEXT NOT NULL,
   "amount" INTEGER NOT NULL,
   "date" TIMESTAMP(3) NOT NULL,
+  "description" TEXT,
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

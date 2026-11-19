@@ -2,16 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, ShoppingBag, Plus, Minus, ChevronRight, UtensilsCrossed } from "lucide-react";
+import { Search, ShoppingBag, Plus, Minus, ChevronRight } from "lucide-react";
+import { useCart } from "@/lib/cart-store";
+
 export default function Home() {
   const router = useRouter();
   const [menus, setMenus] = useState([]);
   const [activeCategory, setActiveCategory] = useState("Semua");
   const [search, setSearch] = useState("");
-  const [cart, setCart] = useState(() => {
-    if (typeof window === "undefined") return {};
-    try { return JSON.parse(localStorage.getItem("sipenyet_cart") || "{}"); } catch { return {}; }
-  });
+  const [cart, setCart] = useCart();
 
   useEffect(() => {
     const timer = window.setTimeout(async () => {
@@ -24,10 +23,6 @@ export default function Home() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem("sipenyet_cart", JSON.stringify(cart));
-  }, [cart]);
-
   const categories = ["Semua", ...new Set(menus.map((menu) => menu.category))];
   const filtered = menus.filter((menu) =>
     (activeCategory === "Semua" || menu.category === activeCategory) &&
@@ -39,23 +34,29 @@ export default function Home() {
   function changeQuantity(menu, delta) {
     setCart((current) => {
       const quantity = (current[menu.id]?.quantity || 0) + delta;
+      let next;
       if (quantity <= 0) {
-        const next = { ...current };
+        next = { ...current };
         delete next[menu.id];
-        return next;
+      } else {
+        next = { ...current, [menu.id]: { ...menu, quantity } };
       }
-      return { ...current, [menu.id]: { ...menu, quantity } };
+      return next;
     });
+  }
+
+  function openCheckout() {
+    router.push("/checkout");
   }
 
   return (
     <main className="customer-shell">
       <header className="customer-header">
         <div className="brand">
-          <div className="brand-mark"><UtensilsCrossed size={22} /></div>
+          <div className="brand-mark"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div>
           <div><strong>SIPENYET</strong><span>Ayam Penyet Barokah</span></div>
         </div>
-        <button className="icon-button" aria-label="Keranjang" onClick={() => router.push("/checkout")}>
+        <button className="icon-button" aria-label="Keranjang" onClick={openCheckout}>
           <ShoppingBag size={21} /><span>{cartItems.reduce((sum, item) => sum + item.quantity, 0)}</span>
         </button>
       </header>
@@ -82,7 +83,7 @@ export default function Home() {
       <section className="menu-grid">
         {filtered.map((menu) => (
           <article className={`menu-card ${!menu.available ? "unavailable" : ""}`} key={menu.id}>
-            <div className="menu-image"><span>{menu.emoji}</span>{!menu.available && <b>Habis</b>}</div>
+            <div className="menu-image">{menu.image ? <img src={menu.image} alt={menu.name} /> : <span>{menu.emoji}</span>}{!menu.available && <b>Habis</b>}</div>
             <div className="menu-info">
               <span className="menu-category">{menu.category}</span>
               <h2>{menu.name}</h2>
@@ -107,7 +108,7 @@ export default function Home() {
       </section>
 
       {cartItems.length > 0 && (
-        <button className="cart-bar" onClick={() => router.push("/checkout")}>
+        <button className="cart-bar" onClick={openCheckout}>
           <div><span>{cartItems.reduce((sum, item) => sum + item.quantity, 0)} item</span><strong>Rp{total.toLocaleString("id-ID")}</strong></div>
           <div>Lihat Keranjang <ChevronRight size={18} /></div>
         </button>

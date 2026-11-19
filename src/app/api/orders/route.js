@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createOrder, getOrders } from "@/lib/store";
+import { getSession } from "@/lib/auth";
 
 const checkoutSchema = z.object({
   items: z.array(z.object({ menuId: z.string(), quantity: z.number().int().positive() })).min(1),
@@ -9,7 +10,11 @@ const checkoutSchema = z.object({
   paymentMethod: z.enum(["Tunai", "QRIS"]),
 });
 
-export async function GET() {
+export async function GET(request) {
+  const session = await getSession(request);
+  if (!session || !["ADMIN", "DAPUR"].includes(session.role)) {
+    return Response.json({ error: "Akses ditolak" }, { status: 403 });
+  }
   return Response.json({ orders: await getOrders() });
 }
 

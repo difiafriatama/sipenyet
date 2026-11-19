@@ -1,5 +1,4 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
 
 const secret = new TextEncoder().encode(process.env.AUTH_SECRET || "sipenyet-development-secret");
 
@@ -16,9 +15,9 @@ export async function createSession(user) {
     .sign(secret);
 }
 
-export async function getSession() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("sipenyet_session")?.value;
+export async function getSession(request) {
+  const authorization = request?.headers.get("authorization") || "";
+  const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret);

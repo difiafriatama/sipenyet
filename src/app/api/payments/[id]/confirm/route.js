@@ -1,8 +1,8 @@
 import { confirmPayment } from "@/lib/store";
 import { getSession } from "@/lib/auth";
 
-export async function POST(_request, { params }) {
-  const session = await getSession();
+export async function POST(request, { params }) {
+  const session = await getSession(request);
   if (!session || session.role !== "ADMIN") return Response.json({ error: "Akses ditolak" }, { status: 403 });
   try {
     const { id } = await params;

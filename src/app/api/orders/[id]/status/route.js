@@ -2,8 +2,8 @@ import { updateOrderStatus } from "@/lib/store";
 import { getSession } from "@/lib/auth";
 
 export async function PATCH(request, { params }) {
-  const session = await getSession();
-  if (!session || session.role !== "DAPUR") {
+  const session = await getSession(request);
+  if (!session || !["ADMIN", "DAPUR"].includes(session.role)) {
     return Response.json({ error: "Akses ditolak" }, { status: 403 });
   }
   try {
