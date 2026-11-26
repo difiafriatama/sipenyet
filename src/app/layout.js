@@ -1,4 +1,6 @@
 import "./globals.css";
+import "lenis/dist/lenis.css";
+import SmoothScroll from "./smooth-scroll";
 
 export const metadata = {
   title: "SIPENYET | Ayam Penyet Barokah",
@@ -10,5 +12,5 @@ export const metadata = {
 };
 
 export default function RootLayout({ children }) {
-  return <html lang="id"><body>{children}</body></html>;
+  return <html lang="id"><body><SmoothScroll>{children}</SmoothScroll></body></html>;
 }

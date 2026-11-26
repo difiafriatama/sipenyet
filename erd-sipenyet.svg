@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="2520" viewBox="0 0 2000 2520" role="img" aria-labelledby="title description">
+  <title id="title">ERD Sistem SIPENYET</title>
+  <desc id="description">Entity relationship diagram untuk basis data SIPENYET PostgreSQL, menampilkan seluruh tabel, kolom, kunci, dan kardinalitas relasi.</desc>
+  <defs>
+    <style>
+      .bg { fill: #fff; }
+      .title { font: 700 30px Georgia, serif; fill: #174b8a; }
+      .subtitle { font: 15px Arial, sans-serif; fill: #475569; }
+      .table { fill: #a9def7; stroke: #2878dc; stroke-width: 2.5; }
+      .head { fill: #a9def7; }
+      .headtext { font: 700 15px Arial, sans-serif; fill: #2161b5; text-anchor: middle; text-transform: uppercase; }
+      .field { font: 14px Arial, sans-serif; fill: #15324b; }
+      .divider { stroke: #91c9eb; stroke-width: 1; }
+      .rel { fill: none; stroke: #4b5563; stroke-width: 2; stroke-dasharray: 7 6; stroke-linecap: round; stroke-linejoin: round; }
+      .card { font: 700 12px Arial, sans-serif; fill: #374151; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+      .relname { font: 12px Arial, sans-serif; fill: #374151; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 5px; stroke-linejoin: round; }
+      .legend { font: 14px Arial, sans-serif; fill: #334155; }
+      .legendhead { font: 700 15px Arial, sans-serif; fill: #174b8a; }
+      .section { font: 700 18px Arial, sans-serif; fill: #334155; }
+    </style>
+  </defs>
+  <rect class="bg" width="2000" height="2520"/>
+  <text class="title" x="70" y="52">ERD SISTEM SIPENYET</text>
+  <text class="subtitle" x="70" y="82">Entity Relationship Diagram — PostgreSQL · PK: Primary Key · FK: Foreign Key · UQ: Unique</text>
+
+  <!-- Relationship connectors are drawn behind the table boxes. -->
+  <g aria-label="Relasi antar tabel">
+    <path class="rel" d="M570 190 H690"/>
+    <text class="card" x="575" y="179">1</text>
+    <text class="card" x="630" y="179">0..N</text>
+    <text class="relname" x="630" y="215">mengelompokkan</text>
+
+    <path class="rel" d="M1240 190 H1360"/>
+    <text class="card" x="1245" y="179">1</text>
+    <text class="card" x="1300" y="179">0..N</text>
+    <text class="relname" x="1300" y="215">dipilih dalam</text>
+
+    <path class="rel" d="M1635 510 V363"/>
+    <text class="card" x="1645" y="389">0..N</text>
+    <text class="card" x="1645" y="495">1</text>
+    <text class="relname" x="1688" y="445">bagian dari</text>
+
+    <path class="rel" d="M1635 876 V1010"/>
+    <text class="card" x="1645" y="900">1</text>
+    <text class="card" x="1645" y="995">0..1</text>
+    <text class="relname" x="1698" y="954">dibayar dengan</text>
+
+    <path class="rel" d="M1635 1216 V1370"/>
+    <text class="card" x="1645" y="1242">1</text>
+    <text class="card" x="1645" y="1354">0..1</text>
+    <text class="relname" x="1700" y="1300">transaksi pembayaran</text>
+
+    <path class="rel" d="M1360 700 H1305 V1062 H1240"/>
+    <text class="card" x="1324" y="687">1</text>
+    <text class="card" x="1242" y="1048">0..N</text>
+    <text class="relname" x="1283" y="885" transform="rotate(-90 1283 885)">memiliki riwayat status</text>
+
+    <path class="rel" d="M1360 810 H1280 V1391 H1240"/>
+    <text class="card" x="1324" y="797">1</text>
+    <text class="card" x="1242" y="1377">0..1</text>
+    <text class="relname" x="1260" y="1240" transform="rotate(-90 1260 1240)">memiliki kunci checkout</text>
+
+    <path class="rel" d="M570 620 H690"/>
+    <text class="card" x="575" y="609">1</text>
+    <text class="card" x="630" y="609">0..N</text>
+    <text class="relname" x="630" y="645">memiliki mutasi</text>
+  </g>
+
+  <g id="category">
+    <rect class="table" x="70" y="125" width="500" height="110" rx="8"/>
+    <path class="head" d="M78 125 H562 Q570 125 570 133 V171 H70 V133 Q70 125 78 125 Z"/>
+    <text class="headtext" x="320" y="155">Category</text>
+    <path class="divider" d="M70 203 H570"/>
+    <text class="field" x="90" y="195">PK  id: TEXT</text>
+    <text class="field" x="90" y="227">name: TEXT</text>
+  </g>
+
+  <g id="menu">
+    <rect class="table" x="690" y="125" width="550" height="270" rx="8"/>
+    <path class="head" d="M698 125 H1232 Q1240 125 1240 133 V171 H690 V133 Q690 125 698 125 Z"/>
+    <text class="headtext" x="965" y="155">Menu</text>
+    <path class="divider" d="M690 203 H1240 M690 235 H1240 M690 267 H1240 M690 299 H1240 M690 331 H1240 M690 363 H1240"/>
+    <text class="field" x="710" y="195">PK  id: TEXT</text>
+    <text class="field" x="710" y="227">name: TEXT</text>
+    <text class="field" x="710" y="259">description: TEXT? (nullable)</text>
+    <text class="field" x="710" y="291">price: INTEGER</text>
+    <text class="field" x="710" y="323">image: TEXT? (nullable)</text>
+    <text class="field" x="710" y="355">available: BOOLEAN</text>
+    <text class="field" x="710" y="387">FK  categoryId: TEXT</text>
+  </g>
+
+  <g id="order-item">
+    <rect class="table" x="1360" y="125" width="550" height="238" rx="8"/>
+    <path class="head" d="M1368 125 H1902 Q1910 125 1910 133 V171 H1360 V133 Q1360 125 1368 125 Z"/>
+    <text class="headtext" x="1635" y="155">OrderItem</text>
+    <path class="divider" d="M1360 203 H1910 M1360 235 H1910 M1360 267 H1910 M1360 299 H1910 M1360 331 H1910"/>
+    <text class="field" x="1380" y="195">PK  id: TEXT</text>
+    <text class="field" x="1380" y="227">FK  orderId: TEXT</text>
+    <text class="field" x="1380" y="259">FK  menuId: TEXT</text>
+    <text class="field" x="1380" y="291">name: TEXT</text>
+    <text class="field" x="1380" y="323">quantity: INTEGER</text>
+    <text class="field" x="1380" y="355">unitPrice: INTEGER</text>
+  </g>
+
+  <g id="order">
+    <rect class="table" x="1360" y="510" width="550" height="366" rx="8"/>
+    <path class="head" d="M1368 510 H1902 Q1910 510 1910 518 V556 H1360 V518 Q1360 510 1368 510 Z"/>
+    <text class="headtext" x="1635" y="540">Order</text>
+    <path class="divider" d="M1360 588 H1910 M1360 620 H1910 M1360 652 H1910 M1360 684 H1910 M1360 716 H1910 M1360 748 H1910 M1360 780 H1910 M1360 812 H1910 M1360 844 H1910"/>
+    <text class="field" x="1380" y="580">PK  id: TEXT</text>
+    <text class="field" x="1380" y="612">UQ  number: TEXT</text>
+    <text class="field" x="1380" y="644">serviceType: TEXT</text>
+    <text class="field" x="1380" y="676">tableNumber: TEXT? (nullable)</text>
+    <text class="field" x="1380" y="708">note: TEXT? (nullable)</text>
+    <text class="field" x="1380" y="740">status: OrderStatus</text>
+    <text class="field" x="1380" y="772">cancellationReason: TEXT? (nullable)</text>
+    <text class="field" x="1380" y="804">UQ  trackingToken: TEXT</text>
+    <text class="field" x="1380" y="836">createdAt: TIMESTAMP</text>
+    <text class="field" x="1380" y="868">updatedAt: TIMESTAMP</text>
+  </g>
+
+  <g id="ingredient">
+    <rect class="table" x="70" y="510" width="500" height="238" rx="8"/>
+    <path class="head" d="M78 510 H562 Q570 510 570 518 V556 H70 V518 Q70 510 78 510 Z"/>
+    <text class="headtext" x="320" y="540">Ingredient</text>
+    <path class="divider" d="M70 588 H570 M70 620 H570 M70 652 H570 M70 684 H570 M70 716 H570"/>
+    <text class="field" x="90" y="580">PK  id: TEXT</text>
+    <text class="field" x="90" y="612">name: TEXT</text>
+    <text class="field" x="90" y="644">unit: TEXT</text>
+    <text class="field" x="90" y="676">quantity: INTEGER</text>
+    <text class="field" x="90" y="708">minimum: INTEGER</text>
+    <text class="field" x="90" y="740">updatedAt: TIMESTAMP</text>
+  </g>
+
+  <g id="inventory-transaction">
+    <rect class="table" x="690" y="510" width="550" height="206" rx="8"/>
+    <path class="head" d="M698 510 H1232 Q1240 510 1240 518 V556 H690 V518 Q690 510 698 510 Z"/>
+    <text class="headtext" x="965" y="540">InventoryTransaction</text>
+    <path class="divider" d="M690 588 H1240 M690 620 H1240 M690 652 H1240 M690 684 H1240"/>
+    <text class="field" x="710" y="580">PK  id: TEXT</text>
+    <text class="field" x="710" y="612">FK  ingredientId: TEXT</text>
+    <text class="field" x="710" y="644">quantity: INTEGER</text>
+    <text class="field" x="710" y="676">note: TEXT? (nullable)</text>
+    <text class="field" x="710" y="708">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="order-status-history">
+    <rect class="table" x="690" y="960" width="550" height="206" rx="8"/>
+    <path class="head" d="M698 960 H1232 Q1240 960 1240 968 V1006 H690 V968 Q690 960 698 960 Z"/>
+    <text class="headtext" x="965" y="990">OrderStatusHistory</text>
+    <path class="divider" d="M690 1038 H1240 M690 1070 H1240 M690 1102 H1240 M690 1134 H1240"/>
+    <text class="field" x="710" y="1030">PK  id: TEXT</text>
+    <text class="field" x="710" y="1062">FK  orderId: TEXT</text>
+    <text class="field" x="710" y="1094">status: OrderStatus</text>
+    <text class="field" x="710" y="1126">note: TEXT? (nullable)</text>
+    <text class="field" x="710" y="1158">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="payment">
+    <rect class="table" x="1360" y="1010" width="550" height="206" rx="8"/>
+    <path class="head" d="M1368 1010 H1902 Q1910 1010 1910 1018 V1056 H1360 V1018 Q1360 1010 1368 1010 Z"/>
+    <text class="headtext" x="1635" y="1040">Payment</text>
+    <path class="divider" d="M1360 1088 H1910 M1360 1120 H1910 M1360 1152 H1910 M1360 1184 H1910"/>
+    <text class="field" x="1380" y="1080">PK  id: TEXT</text>
+    <text class="field" x="1380" y="1112">UQ, FK  orderId: TEXT</text>
+    <text class="field" x="1380" y="1144">method: TEXT</text>
+    <text class="field" x="1380" y="1176">amount: INTEGER</text>
+    <text class="field" x="1380" y="1208">status: PaymentStatus</text>
+  </g>
+
+  <g id="checkout-idempotency">
+    <rect class="table" x="690" y="1320" width="550" height="142" rx="8"/>
+    <path class="head" d="M698 1320 H1232 Q1240 1320 1240 1328 V1366 H690 V1328 Q690 1320 698 1320 Z"/>
+    <text class="headtext" x="965" y="1350">CheckoutIdempotency</text>
+    <path class="divider" d="M690 1398 H1240 M690 1430 H1240"/>
+    <text class="field" x="710" y="1390">PK  key: TEXT</text>
+    <text class="field" x="710" y="1422">UQ, FK  orderId: TEXT</text>
+    <text class="field" x="710" y="1454">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="payment-transaction">
+    <rect class="table" x="1360" y="1370" width="550" height="302" rx="8"/>
+    <path class="head" d="M1368 1370 H1902 Q1910 1370 1910 1378 V1416 H1360 V1378 Q1360 1370 1368 1370 Z"/>
+    <text class="headtext" x="1635" y="1400">PaymentTransaction</text>
+    <path class="divider" d="M1360 1448 H1910 M1360 1480 H1910 M1360 1512 H1910 M1360 1544 H1910 M1360 1576 H1910 M1360 1608 H1910 M1360 1640 H1910"/>
+    <text class="field" x="1380" y="1440">PK  id: TEXT</text>
+    <text class="field" x="1380" y="1472">UQ, FK  paymentId: TEXT</text>
+    <text class="field" x="1380" y="1504">UQ  gatewayId: TEXT</text>
+    <text class="field" x="1380" y="1536">status: TEXT</text>
+    <text class="field" x="1380" y="1568">payload: JSONB? (nullable)</text>
+    <text class="field" x="1380" y="1600">expiresAt: TIMESTAMP? (nullable)</text>
+    <text class="field" x="1380" y="1632">createdAt: TIMESTAMP</text>
+    <text class="field" x="1380" y="1664">updatedAt: TIMESTAMP</text>
+  </g>
+
+  <text class="section" x="70" y="1730">Tabel tanpa relasi FK di schema saat ini</text>
+
+  <g id="user">
+    <rect class="table" x="70" y="1780" width="500" height="302" rx="8"/>
+    <path class="head" d="M78 1780 H562 Q570 1780 570 1788 V1826 H70 V1788 Q70 1780 78 1780 Z"/>
+    <text class="headtext" x="320" y="1810">User</text>
+    <path class="divider" d="M70 1858 H570 M70 1890 H570 M70 1922 H570 M70 1954 H570 M70 1986 H570 M70 2018 H570 M70 2050 H570"/>
+    <text class="field" x="90" y="1850">PK  id: TEXT</text>
+    <text class="field" x="90" y="1882">name: TEXT</text>
+    <text class="field" x="90" y="1914">UQ  email: TEXT</text>
+    <text class="field" x="90" y="1946">password: TEXT</text>
+    <text class="field" x="90" y="1978">role: Role</text>
+    <text class="field" x="90" y="2010">active: BOOLEAN</text>
+    <text class="field" x="90" y="2042">createdAt: TIMESTAMP</text>
+    <text class="field" x="90" y="2074">updatedAt: TIMESTAMP</text>
+  </g>
+
+  <g id="operational-expense">
+    <rect class="table" x="690" y="1780" width="550" height="270" rx="8"/>
+    <path class="head" d="M698 1780 H1232 Q1240 1780 1240 1788 V1826 H690 V1788 Q690 1780 698 1780 Z"/>
+    <text class="headtext" x="965" y="1810">OperationalExpense</text>
+    <path class="divider" d="M690 1858 H1240 M690 1890 H1240 M690 1922 H1240 M690 1954 H1240 M690 1986 H1240 M690 2018 H1240"/>
+    <text class="field" x="710" y="1850">PK  id: TEXT</text>
+    <text class="field" x="710" y="1882">category: TEXT</text>
+    <text class="field" x="710" y="1914">name: TEXT</text>
+    <text class="field" x="710" y="1946">amount: INTEGER</text>
+    <text class="field" x="710" y="1978">date: TIMESTAMP</text>
+    <text class="field" x="710" y="2010">description: TEXT? (nullable)</text>
+    <text class="field" x="710" y="2042">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="daily-closing">
+    <rect class="table" x="1360" y="1780" width="550" height="270" rx="8"/>
+    <path class="head" d="M1368 1780 H1902 Q1910 1780 1910 1788 V1826 H1360 V1788 Q1360 1780 1368 1780 Z"/>
+    <text class="headtext" x="1635" y="1810">DailyClosing</text>
+    <path class="divider" d="M1360 1858 H1910 M1360 1890 H1910 M1360 1922 H1910 M1360 1954 H1910 M1360 1986 H1910 M1360 2018 H1910"/>
+    <text class="field" x="1380" y="1850">PK  id: TEXT</text>
+    <text class="field" x="1380" y="1882">date: TIMESTAMP</text>
+    <text class="field" x="1380" y="1914">sales: INTEGER</text>
+    <text class="field" x="1380" y="1946">expenses: INTEGER</text>
+    <text class="field" x="1380" y="1978">net: INTEGER</text>
+    <text class="field" x="1380" y="2010">note: TEXT? (nullable)</text>
+    <text class="field" x="1380" y="2042">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="audit-log">
+    <rect class="table" x="70" y="2140" width="500" height="174" rx="8"/>
+    <path class="head" d="M78 2140 H562 Q570 2140 570 2148 V2186 H70 V2148 Q70 2140 78 2140 Z"/>
+    <text class="headtext" x="320" y="2170">AuditLog</text>
+    <path class="divider" d="M70 2218 H570 M70 2250 H570 M70 2282 H570"/>
+    <text class="field" x="90" y="2210">PK  id: TEXT</text>
+    <text class="field" x="90" y="2242">action: TEXT</text>
+    <text class="field" x="90" y="2274">detail: TEXT</text>
+    <text class="field" x="90" y="2306">createdAt: TIMESTAMP</text>
+  </g>
+
+  <g id="store-setting">
+    <rect class="table" x="690" y="2140" width="550" height="238" rx="8"/>
+    <path class="head" d="M698 2140 H1232 Q1240 2140 1240 2148 V2186 H690 V2148 Q690 2140 698 2140 Z"/>
+    <text class="headtext" x="965" y="2170">StoreSetting</text>
+    <path class="divider" d="M690 2218 H1240 M690 2250 H1240 M690 2282 H1240 M690 2314 H1240 M690 2346 H1240"/>
+    <text class="field" x="710" y="2210">PK  id: TEXT (default: "store")</text>
+    <text class="field" x="710" y="2242">name: TEXT</text>
+    <text class="field" x="710" y="2274">address: TEXT? (nullable)</text>
+    <text class="field" x="710" y="2306">openTime: TEXT? (nullable)</text>
+    <text class="field" x="710" y="2338">closeTime: TEXT? (nullable)</text>
+    <text class="field" x="710" y="2370">qrUrl: TEXT? (nullable)</text>
+  </g>
+
+  <g aria-label="Legenda">
+    <rect x="1360" y="2140" width="550" height="238" rx="8" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+    <text class="legendhead" x="1390" y="2180">Keterangan relasi</text>
+    <path class="rel" d="M1390 2220 H1530"/>
+    <text class="card" x="1390" y="2210">1</text>
+    <text class="card" x="1470" y="2210">0..N</text>
+    <text class="legend" x="1550" y="2225">Satu ke nol atau banyak</text>
+    <text class="legend" x="1390" y="2265">1 — 0..1</text>
+    <text class="legend" x="1550" y="2265">Satu ke nol atau satu</text>
+    <text class="legend" x="1390" y="2305">? (nullable)</text>
+    <text class="legend" x="1550" y="2305">Kolom boleh kosong</text>
+    <text class="legend" x="1390" y="2345">Enum</text>
+    <text class="legend" x="1550" y="2345">Role, OrderStatus, PaymentStatus</text>
+  </g>
+
+  <text class="subtitle" x="70" y="2460">Relasi ditarik dari foreign key pada schema. Tabel yang tidak memiliki FK ditampilkan tanpa garis relasi.</text>
+</svg>

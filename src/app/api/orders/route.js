@@ -32,6 +32,9 @@ export async function POST(request) {
     if (error instanceof z.ZodError) {
       return Response.json({ error: "Data pesanan tidak valid", details: error.flatten() }, { status: 400 });
     }
+    if (error?.code === "42P01" || error?.code === "42703") {
+      return Response.json({ error: "Database belum diperbarui untuk fitur persediaan. Jalankan migration-v3.sql setelah membuat backup." }, { status: 503 });
+    }
     return Response.json({ error: error.message }, { status: 400 });
   }
 }

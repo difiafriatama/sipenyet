@@ -8,7 +8,7 @@ import { authFetch, clearTabSession, getTabRole } from "@/lib/client-auth";
 export default function KitchenPage() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
-  const [tab, setTab] = useState("ANTREAN");
+  const [tab, setTab] = useState(null);
   const [voice, setVoice] = useState(true);
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
@@ -22,6 +22,19 @@ export default function KitchenPage() {
   const speechDebounceRef = useRef(null);
   const knownOrderIdsRef = useRef(null);
   const autoSpeechOrderRef = useRef(null);
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      const savedTab = window.sessionStorage.getItem("sipenyet_kitchen_active_tab");
+      setTab(savedTab === "RIWAYAT" ? "RIWAYAT" : "ANTREAN");
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  function selectTab(nextTab) {
+    setTab(nextTab);
+    window.sessionStorage.setItem("sipenyet_kitchen_active_tab", nextTab);
+  }
 
   async function load() {
     const response = await authFetch("/api/orders", { cache: "no-store" });
@@ -248,12 +261,13 @@ export default function KitchenPage() {
           <article><div className="stat-icon green"><CheckCircle2 size={21} /></div><div><span>Selesai</span><strong>{completed}</strong></div></article>
         </div>
         <div className="kitchen-toolbar">
-          <nav><button className={tab === "ANTREAN" ? "active" : ""} onClick={() => setTab("ANTREAN")}>Antrean Aktif <span>{queue.length}</span></button><button className={tab === "RIWAYAT" ? "active" : ""} onClick={() => setTab("RIWAYAT")}>Riwayat <span>{history.length}</span></button></nav>
+          <nav><button className={tab === "ANTREAN" ? "active" : ""} disabled={!tab} onClick={() => selectTab("ANTREAN")}>Antrean Aktif <span>{queue.length}</span></button><button className={tab === "RIWAYAT" ? "active" : ""} disabled={!tab} onClick={() => selectTab("RIWAYAT")}>Riwayat <span>{history.length}</span></button></nav>
           <button className={`mic-button ${listening ? "listening" : ""}`} onClick={recognize}><Mic size={18} />{listening ? "Mendengarkan..." : "Perintah Suara"}</button>
         </div>
         {notice && <div className={`kitchen-notice ${noticeError ? "error" : ""}`} role="status">{notice}</div>}
-        <section className="order-cards">
-          {visible.map((order) => (
+        {tab ? (
+          <section className="order-cards">
+            {visible.map((order) => (
             <article className={`kitchen-order ${order.status.toLowerCase()}`} key={order.id}>
               <header><div><span className={`order-status-dot ${order.status.toLowerCase()}`} />#{order.number}</div><time><Clock3 size={14} />{new Date(order.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</time></header>
               <div className="kitchen-order-type">{order.serviceType === "DINE_IN" ? `Dine-in · Meja ${order.tableNumber}` : "Takeaway"}</div>
@@ -268,9 +282,14 @@ export default function KitchenPage() {
                 {order.status === "DIPROSES" && <button className="finish-button" onClick={() => changeStatus(order, "SELESAI")} disabled={updatingOrderId === order.id}><CheckCircle2 size={17} />{updatingOrderId === order.id ? "Memproses..." : "Selesai"}</button>}
               </footer>
             </article>
-          ))}
-          {!visible.length && <div className="kitchen-empty"><ChefHat size={40} /><h2>Tidak ada pesanan</h2><p>Pesanan baru akan muncul otomatis di sini.</p></div>}
-        </section>
+            ))}
+            {!visible.length && <div className="kitchen-empty"><ChefHat size={40} /><h2>Tidak ada pesanan</h2><p>Pesanan baru akan muncul otomatis di sini.</p></div>}
+          </section>
+        ) : (
+          <section className="order-cards" role="status">
+            <div className="kitchen-empty">Memuat daftar pesanan...</div>
+          </section>
+        )}
       </div>
     </main>
   );

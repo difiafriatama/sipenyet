@@ -1,5 +1,5 @@
 import { pool } from "@/lib/db";
-import { getOrders } from "@/lib/store";
+import { updateGatewayPaymentStatus } from "@/lib/store";
 
 export async function POST(request) {
   if (process.env.PAYMENT_GATEWAY_MODE !== "BETA") {
@@ -20,16 +20,6 @@ export async function POST(request) {
   `, [transactionId]);
   if (!result.rowCount) return Response.json({ error: "Transaksi tidak ditemukan" }, { status: 404 });
   const orderId = result.rows[0].id;
-  await pool.query(`
-    UPDATE "Payment" p SET "status"=$1
-    FROM "Order" o
-    WHERE p."orderId"=o."id" AND o."id"=$2
-  `, [statusMap[body.status], orderId]);
-  await pool.query(`
-    UPDATE "PaymentTransaction"
-    SET "status"=$1,"updatedAt"=$2
-    WHERE "gatewayId"=$3
-  `, [body.status, new Date(), transactionId]);
-  const order = (await getOrders()).find((item) => item.id === orderId);
+  const order = await updateGatewayPaymentStatus(orderId, transactionId, statusMap[body.status], body.status);
   return Response.json({ order });
 }

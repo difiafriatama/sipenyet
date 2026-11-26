@@ -5,7 +5,12 @@ export async function authFetch(input, init = {}) {
   const headers = new Headers(init.headers || {});
   const token = typeof window === "undefined" ? null : window.sessionStorage.getItem(TOKEN_KEY);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(input, { ...init, headers });
+  const method = (init.method || "GET").toUpperCase();
+  return fetch(input, {
+    ...init,
+    ...(method === "GET" ? { cache: "no-store" } : {}),
+    headers,
+  });
 }
 
 export function getTabRole() {

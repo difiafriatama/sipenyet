@@ -3,16 +3,23 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authFetch, clearTabSession, getTabRole } from "@/lib/client-auth";
+import { QRCodeSVG } from "qrcode.react";
+import InventoryPanel from "./inventory-panel";
 import "./menu-dialog.css";
+
+async function safeJson(res) {
+  const text = await res.text();
+  return text ? JSON.parse(text) : {};
+}
 import {
-  LayoutDashboard, ReceiptText, ChefHat, CreditCard, History, UtensilsCrossed,
+  LayoutDashboard, ReceiptText, CreditCard, History, UtensilsCrossed,
   Package, WalletCards, BarChart3, CalendarCheck, ScrollText, Users,
   Settings, LogOut, Search, Bell, Plus, MoreHorizontal, Download, Printer,
   TrendingUp, ShoppingBag, CircleDollarSign, Clock3
 } from "lucide-react";
 
 const navItems = [
-  ["Dashboard", LayoutDashboard], ["Pesanan", ReceiptText], ["Monitoring Dapur", ChefHat],
+  ["Dashboard", LayoutDashboard], ["Pesanan", ReceiptText],
   ["Pembayaran", CreditCard], ["Riwayat Transaksi", History], ["Kelola Menu", UtensilsCrossed],
   ["Persediaan", Package], ["Biaya Operasional", WalletCards],
   ["Rekap Penjualan", BarChart3], ["Closing Harian", CalendarCheck], ["Audit Log", ScrollText],
@@ -28,21 +35,74 @@ const emptyMenuForm = {
   available: true,
 };
 
+const expenseCategories = ["Bahan Baku", "Utilitas & Gas", "Kemasan", "Perlengkapan", "Gaji Harian", "Lain-lain"];
+
+function jakartaDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function formatRupiah(value) {
+  return `Rp${Number(value || 0).toLocaleString("id-ID")}`;
+}
+
+function formatDate(value) {
+  return new Date(`${String(value).slice(0, 10)}T00:00:00+07:00`).toLocaleDateString("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export default function AdminPage() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
   const [menus, setMenus] = useState([]);
   const [operations, setOperations] = useState({});
-  const [active, setActive] = useState("Dashboard");
+  const [active, setActive] = useState(null);
   const [search, setSearch] = useState("");
   const [dropdown, setDropdown] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [menuDialog, setMenuDialog] = useState(null);
   const [menuForm, setMenuForm] = useState(emptyMenuForm);
+  const [orderDialog, setOrderDialog] = useState(null);
+  const [paymentDialog, setPaymentDialog] = useState(null);
+  const [notificationDialog, setNotificationDialog] = useState(false);
   const [operationDialog, setOperationDialog] = useState(null);
   const [operationForm, setOperationForm] = useState({});
+  const [settingsDialog, setSettingsDialog] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({});
+  const [expenseCategory, setExpenseCategory] = useState("Semua");
+  const [reportPeriod, setReportPeriod] = useState("today");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
+  const [financialReport, setFinancialReport] = useState(null);
+  const [financeLoading, setFinanceLoading] = useState(true);
+  const [financeError, setFinanceError] = useState("");
+  const [financeRefreshKey, setFinanceRefreshKey] = useState(0);
   const [savingOperation, setSavingOperation] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      const savedTab = window.sessionStorage.getItem("sipenyet_admin_active_tab");
+      setActive(navItems.some(([label]) => label === savedTab) ? savedTab : "Dashboard");
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
+  function selectTab(tab) {
+    setActive(tab);
+    window.sessionStorage.setItem("sipenyet_admin_active_tab", tab);
+  }
 
   async function load() {
     const [orderRes, menuRes, operationRes] = await Promise.all([
@@ -50,9 +110,23 @@ export default function AdminPage() {
       authFetch("/api/menus", { cache: "no-store" }),
       authFetch("/api/admin/operations", { cache: "no-store" }),
     ]);
-    setOrders((await orderRes.json()).orders || []);
-    setMenus((await menuRes.json()).menus || []);
-    setOperations((await operationRes.json()).data || {});
+    const [orderData, menuData, operationData] = await Promise.all([
+      safeJson(orderRes),
+      safeJson(menuRes),
+      safeJson(operationRes),
+    ]);
+    if (!orderRes.ok || !menuRes.ok || !operationRes.ok) {
+      throw new Error(orderData.error || menuData.error || operationData.error || "Data admin gagal diperbarui.");
+    }
+    setOrders(orderData.orders || []);
+    setMenus(menuData.menus || []);
+    setOperations(operationData.data || {});
+  }
+
+  async function refreshAdminData() {
+    await load();
+    setFinanceRefreshKey((current) => current + 1);
+    router.refresh();
   }
 
   useEffect(() => {
@@ -66,6 +140,38 @@ export default function AdminPage() {
   }, [router]);
 
   useEffect(() => {
+    let activeRequest = true;
+    async function loadFinance() {
+      if (activeRequest) setFinanceLoading(true);
+      const params = new URLSearchParams({ period: reportPeriod });
+      if (reportPeriod === "custom") {
+        params.set("startDate", customStartDate);
+        params.set("endDate", customEndDate);
+      }
+      try {
+        const response = await authFetch(`/api/admin/finance?${params}`, { cache: "no-store" });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Laporan keuangan gagal dimuat.");
+        if (activeRequest) {
+          setFinancialReport(result);
+          setFinanceError("");
+        }
+      } catch (error) {
+        if (activeRequest) setFinanceError(error.message || "Laporan keuangan gagal dimuat.");
+      } finally {
+        if (activeRequest) setFinanceLoading(false);
+      }
+    }
+    const start = window.setTimeout(loadFinance, 0);
+    const timer = window.setInterval(loadFinance, 8000);
+    return () => {
+      activeRequest = false;
+      window.clearTimeout(start);
+      window.clearInterval(timer);
+    };
+  }, [reportPeriod, customStartDate, customEndDate, financeRefreshKey]);
+
+  useEffect(() => {
     function close(event) {
       if (!event.target.closest(".row-menu")) setDropdown(null);
     }
@@ -74,14 +180,18 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    if (!menuDialog && !operationDialog && !confirm) return;
+    if (!menuDialog && !operationDialog && !confirm && !orderDialog && !paymentDialog && !notificationDialog && !settingsDialog) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function handleKeyDown(event) {
-      if (event.key === "Escape" && !savingOperation) {
+      if (event.key === "Escape" && !savingOperation && !savingSettings) {
         setMenuDialog(null);
         setOperationDialog(null);
         setConfirm(null);
+        setOrderDialog(null);
+        setPaymentDialog(null);
+        setNotificationDialog(false);
+        setSettingsDialog(false);
       }
     }
     window.addEventListener("keydown", handleKeyDown);
@@ -89,20 +199,31 @@ export default function AdminPage() {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [menuDialog, operationDialog, confirm, savingOperation]);
+  }, [menuDialog, operationDialog, confirm, orderDialog, paymentDialog, notificationDialog, settingsDialog, savingOperation, savingSettings]);
 
   async function logout() {
-    await authFetch("/api/auth/logout", { method: "POST" });
-    clearTabSession();
-    router.replace("/login");
+    setConfirm(null);
+    try {
+      const response = await authFetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Gagal keluar dari akun.");
+      clearTabSession();
+      router.replace("/login");
+    } catch (error) {
+      setNotice(error.message || "Gagal keluar dari akun.");
+    }
   }
 
   async function confirmPayment(order) {
-    const response = await authFetch(`/api/payments/${order.id}/confirm`, { method: "POST" });
-    if (response.ok) setNotice(`Pembayaran ${order.number} dikonfirmasi`);
-    else setNotice("Pembayaran gagal dikonfirmasi");
-    setConfirm(null);
-    load();
+    try {
+      const response = await authFetch(`/api/payments/${order.id}/confirm`, { method: "POST" });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Pembayaran gagal dikonfirmasi.");
+      setNotice(`Pembayaran ${order.number} dikonfirmasi.`);
+      setConfirm(null);
+      await refreshAdminData();
+    } catch (error) {
+      setNotice(error.message || "Pembayaran gagal dikonfirmasi.");
+    }
   }
 
   async function toggleMenu(menu) {
@@ -111,7 +232,8 @@ export default function AdminPage() {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Status menu gagal diperbarui.");
       setNotice(`Status menu ${menu.name} diperbarui`);
-      load();
+      setConfirm(null);
+      await refreshAdminData();
     } catch (error) {
       setNotice(error.message);
     }
@@ -173,7 +295,7 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(data.error || "Menu gagal disimpan.");
       setNotice(editing ? "Menu berhasil diperbarui." : "Menu berhasil ditambahkan.");
       setMenuDialog(null);
-      load();
+      await refreshAdminData();
     } catch (error) {
       setNotice(error.message);
     }
@@ -186,26 +308,18 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(data.error || "Menu gagal dihapus.");
       setNotice(`Menu ${menu.name} dihapus`);
       setConfirm(null);
-      load();
+      await refreshAdminData();
     } catch (error) {
       setNotice(error.message);
     }
   }
 
   function openOperationDialog(type, defaults = {}) {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = jakartaDate();
     setDropdown(null);
     setOperationDialog({ type, item: defaults.id ? defaults : null, order: defaults.order || null });
 
-    if (type === "inventory") {
-      setOperationForm({
-        name: defaults.name || "",
-        quantity: String(defaults.quantity ?? 0),
-        unit: defaults.unit || "kg",
-        minimum: String(defaults.minimum ?? 5),
-        note: "",
-      });
-    } else if (type === "expenses") {
+    if (type === "expenses") {
       setOperationForm({
         category: defaults.category || "Bahan Baku",
         name: defaults.name || "",
@@ -239,7 +353,7 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(result.error || "Data gagal disimpan.");
       setNotice("Data berhasil disimpan.");
       setOperationDialog(null);
-      load();
+      await refreshAdminData();
     } catch (error) {
       setNotice(error.message || "Data gagal disimpan.");
     }
@@ -263,21 +377,12 @@ export default function AdminPage() {
         if (!response.ok) throw new Error(result.error || "Pesanan gagal dibatalkan.");
         setNotice(`Pesanan ${order.number} dibatalkan.`);
         setOperationDialog(null);
-        load();
+        await refreshAdminData();
         return;
       }
 
       let data;
-      if (type === "inventory") {
-        data = {
-          ...(item ? { id: item.id } : {}),
-          name: form.name.trim(),
-          quantity: Number(form.quantity),
-          unit: form.unit.trim(),
-          minimum: Number(form.minimum),
-          note: form.note.trim(),
-        };
-      } else if (type === "expenses") {
+      if (type === "expenses") {
         data = {
           ...(item ? { id: item.id } : {}),
           category: form.category.trim(),
@@ -313,7 +418,7 @@ export default function AdminPage() {
       if (!response.ok) throw new Error(result.error || "Data gagal dihapus.");
       setNotice("Data berhasil dihapus.");
       setConfirm(null);
-      load();
+      await refreshAdminData();
     } catch (error) {
       setNotice(error.message || "Data gagal dihapus.");
     }
@@ -323,12 +428,90 @@ export default function AdminPage() {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const data = Object.fromEntries(form.entries());
-    await authFetch("/api/admin/operations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "settings", data }) });
-    setNotice("Pengaturan sistem berhasil disimpan");
-    load();
+    setSavingSettings(true);
+    try {
+      const response = await authFetch("/api/admin/operations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "settings", data }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Pengaturan gagal disimpan.");
+      setNotice("Pengaturan sistem berhasil disimpan.");
+      setSettingsDialog(false);
+      await refreshAdminData();
+    } catch (error) {
+      setNotice(error.message || "Pengaturan gagal disimpan.");
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  function openSettingsDialog() {
+    setSettingsForm({
+      name: settings.name || "",
+      address: settings.address || "",
+      openTime: settings.openTime || "08:00",
+      closeTime: settings.closeTime || "21:00",
+    });
+    setSettingsDialog(true);
+  }
+
+  async function toggleUserActive(user) {
+    try {
+      const response = await authFetch("/api/admin/operations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "users",
+          data: { ...user, active: !user.active },
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Status pengguna gagal diperbarui.");
+      setNotice(`Pengguna ${user.name} ${user.active ? "dinonaktifkan" : "diaktifkan"}.`);
+      setConfirm(null);
+      await refreshAdminData();
+    } catch (error) {
+      setNotice(error.message || "Status pengguna gagal diperbarui.");
+    }
+  }
+
+  function performConfirmedAction() {
+    if (confirm.kind === "payment") confirmPayment(confirm.order);
+    else if (confirm.kind === "menu-delete") deleteMenu(confirm.menu);
+    else if (confirm.kind === "menu-availability") toggleMenu(confirm.menu);
+    else if (confirm.kind === "expense-delete") deleteOperation("expenses", confirm.id);
+    else if (confirm.kind === "user-status") toggleUserActive(confirm.user);
+    else if (confirm.kind === "logout") logout();
   }
 
   function exportReport() {
+    if (active === "Rekap Penjualan" && financialReport) {
+      const rows = [
+        ["Periode", `${financialReport.startDate} - ${financialReport.endDate}`],
+        ["Pendapatan Kotor", financialReport.gross],
+        ["Total Pengeluaran", financialReport.expenses],
+        ["Pendapatan Bersih", financialReport.net],
+        [],
+        ["Nomor", "Waktu", "Metode", "Pembayaran", "Total"],
+        ...financialReport.orders.map((order) => [
+          order.number,
+          new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+          order.method,
+          order.paymentStatus,
+          order.amount,
+        ]),
+      ];
+      const csv = rows.map((row) => row.map((value) => `"${String(value ?? "").replaceAll('"', '""')}"`).join(",")).join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `laporan-sipenyet-${financialReport.startDate}-${financialReport.endDate}.csv`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
     const rows = [["Nomor", "Waktu", "Jenis", "Pembayaran", "Status", "Total"]];
     orders.forEach((order) => rows.push([order.number, order.createdAt, order.serviceType, order.payment.status, order.status, order.payment.amount]));
     const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\n");
@@ -345,41 +528,67 @@ export default function AdminPage() {
   const filteredOrders = orders.filter((order) => order.number.toLowerCase().includes(search.toLowerCase()) || order.items.some((item) => item.name.toLowerCase().includes(search.toLowerCase())));
   const menuCategories = [...new Set(menus.map((menu) => menu.category))].sort((a, b) => a.localeCompare(b, "id"));
   const settings = operations.settings || {};
+  const visibleExpenses = (operations.expenses || []).filter((item) => expenseCategory === "Semua" || item.category === expenseCategory);
+  const visibleExpenseTotal = visibleExpenses.reduce((total, item) => total + Number(item.amount), 0);
+  const lowStockItems = (operations.inventory || []).filter((item) => item.quantity <= item.minimum);
+  const unpaidOrders = orders.filter((order) => order.payment.status !== "DIBAYAR" && order.status !== "DIBATALKAN");
+  const alertCount = unpaidOrders.length + lowStockItems.length;
   const operationTitle = operationDialog ? {
-    inventory: operationDialog.item ? "Penyesuaian Stok" : "Tambah Bahan",
     expenses: operationDialog.item ? "Edit Biaya Operasional" : "Tambah Biaya Operasional",
     users: "Tambah Pengguna",
     closings: "Buat Closing Harian",
     cancel: "Batalkan Pesanan",
   }[operationDialog.type] : "";
-  const confirmTitle = confirm?.kind === "payment" ? "Konfirmasi Pembayaran" : "Konfirmasi Tindakan";
+  const confirmTitle = confirm?.kind === "payment"
+    ? "Konfirmasi Pembayaran"
+    : confirm?.kind === "logout"
+      ? "Keluar dari Admin"
+      : confirm?.kind === "user-status"
+        ? "Ubah Status Pengguna"
+        : "Konfirmasi Tindakan";
+  const confirmIsDestructive = confirm?.kind === "menu-delete"
+    || confirm?.kind === "expense-delete"
+    || (confirm?.kind === "user-status" && confirm.user.active);
   const confirmMessage = confirm?.kind === "payment"
     ? `Tandai pembayaran tunai pesanan ${confirm.order.number} sebagai lunas?`
+    : confirm?.kind === "menu-availability"
+      ? `${confirm.menu.available ? "Tandai habis" : "Tersedia kembali"} menu "${confirm.menu.name}"?`
+      : confirm?.kind === "user-status"
+        ? `Pengguna ${confirm.user.name} akan ${confirm.user.active ? "dinonaktifkan" : "diaktifkan"}.`
+        : confirm?.kind === "logout"
+          ? "Apakah Anda yakin ingin keluar dari akun admin?"
     : confirm?.kind === "menu-delete"
       ? `Menu "${confirm.menu.name}" akan dihapus permanen.`
-      : confirm?.kind === "inventory-delete"
-        ? "Bahan ini akan dihapus dari persediaan."
         : "Data biaya ini akan dihapus permanen.";
-  const confirmAction = confirm?.kind === "payment" ? "Ya, Konfirmasi" : "Ya, Hapus";
+  const confirmAction = confirm?.kind === "payment"
+    ? "Ya, Konfirmasi"
+    : confirm?.kind === "menu-availability"
+      ? confirm.menu.available ? "Tandai Habis" : "Aktifkan Menu"
+      : confirm?.kind === "user-status"
+        ? confirm.user.active ? "Nonaktifkan" : "Aktifkan"
+        : confirm?.kind === "logout"
+          ? "Keluar"
+          : "Ya, Hapus";
 
   return (
     <main className="dashboard-shell" onClick={() => dropdown && setDropdown(null)}>
       <aside className="sidebar">
         <div className="brand dashboard-brand"><div className="brand-mark"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div><div><strong>SIPENYET</strong><span>Admin</span></div></div>
         <nav>
-          {navItems.map(([label, Icon]) => <button key={label} className={active === label ? "active" : ""} onClick={() => setActive(label)}><Icon size={18} />{label}</button>)}
+          {navItems.map(([label, Icon]) => <button key={label} className={active === label ? "active" : ""} disabled={!active} onClick={() => selectTab(label)}><Icon size={18} />{label}</button>)}
         </nav>
-        <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
+        <button className="logout" onClick={() => setConfirm({ kind: "logout" })}><LogOut size={19} />Keluar</button>
       </aside>
 
       <section className="dashboard-main">
         <header className="dashboard-header">
-          <div><span>Selamat datang kembali</span><h1>{active}</h1></div>
-          <div className="header-actions"><button aria-label="Notifikasi"><Bell size={19} /><b /></button><div className="avatar">AW</div></div>
+          <div><span>Selamat datang kembali</span><h1>{active || "Memuat..."}</h1></div>
+          <div className="header-actions"><button aria-label={`Notifikasi (${alertCount})`} onClick={() => setNotificationDialog(true)}><Bell size={19} />{alertCount > 0 && <b />}</button><div className="avatar">AW</div></div>
         </header>
+        {!active && <section className="table-card" role="status">Memuat halaman...</section>}
         {notice && <div className="admin-notice">{notice}<button onClick={() => setNotice("")}>×</button></div>}
 
-        {["Dashboard", "Pesanan", "Monitoring Dapur"].includes(active) && (
+        {["Dashboard", "Pesanan"].includes(active) && (
           <>
             {active === "Dashboard" && (
               <div className="stat-grid">
@@ -390,18 +599,18 @@ export default function AdminPage() {
               </div>
             )}
             <section className="table-card">
-              <div className="table-toolbar"><h2>{active === "Monitoring Dapur" ? "Monitoring Dapur" : "Daftar Pesanan"}</h2><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari pesanan..." /></div></div>
+              <div className="table-toolbar"><h2>Daftar Pesanan</h2><div className="search-box"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari pesanan..." /></div></div>
               <div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Rincian</th><th>Pembayaran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
                 {filteredOrders.map((order) => (
                   <tr key={order.id}>
-                    <td><strong>{order.number}</strong><small>{new Date(order.createdAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })}</small></td>
+                    <td><strong>{order.number}</strong><small>{new Date(order.createdAt).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" })}</small></td>
                     <td>{order.serviceType === "DINE_IN" ? `Meja ${order.tableNumber}` : "Takeaway"}</td>
                     <td>{order.items.map((item) => `${item.quantity}x ${item.name}`).join(", ")}</td>
                     <td><span className={`pill ${order.payment.status === "DIBAYAR" ? "paid" : "pending"}`}>{order.payment.status.replaceAll("_", " ")}</span>{order.payment.method === "Tunai" && order.payment.status !== "DIBAYAR" && <button className="text-action" onClick={() => setConfirm({ kind: "payment", order })}>Konfirmasi</button>}</td>
                     <td><span className={`pill status-${order.status.toLowerCase()}`}>{order.status}</span></td>
                     <td className="row-menu">
                       <button className="icon-button small" aria-label={`Tindakan ${order.number}`} onClick={(event) => { event.stopPropagation(); setDropdown(dropdown === order.id ? null : order.id); }}><MoreHorizontal size={17} /></button>
-                      {dropdown === order.id && <div className="action-menu"><button onClick={() => { setNotice(`Detail ${order.number}: ${order.items.map((item) => item.name).join(", ")}`); setDropdown(null); }}>Lihat Detail</button><button onClick={() => window.print()}>Cetak Pesanan</button>{order.status === "DITERIMA" && <button onClick={() => openOperationDialog("cancel", { order })}>Batalkan Pesanan</button>}</div>}
+                      {dropdown === order.id && <div className="action-menu"><button onClick={() => { setOrderDialog(order); setDropdown(null); }}>Lihat Detail</button>{order.status === "DITERIMA" && <button onClick={() => openOperationDialog("cancel", { order })}>Batalkan Pesanan</button>}</div>}
                     </td>
                   </tr>
                 ))}
@@ -411,11 +620,11 @@ export default function AdminPage() {
         )}
 
         {active === "Pembayaran" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Daftar Pembayaran</h2></div><div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Metode</th><th>Status</th><th>Nominal</th><th>Aksi</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><strong>{order.number}</strong></td><td>{order.payment.method}</td><td><span className={`pill ${order.payment.status === "DIBAYAR" ? "paid" : "pending"}`}>{order.payment.status.replaceAll("_", " ")}</span></td><td>Rp{order.payment.amount.toLocaleString("id-ID")}</td><td>{order.payment.method === "Tunai" && order.payment.status !== "DIBAYAR" ? <button className="text-action" onClick={() => setConfirm({ kind: "payment", order })}>Konfirmasi</button> : "—"}</td></tr>)}</tbody></table></div></section>
+          <section className="table-card"><div className="table-toolbar"><h2>Daftar Pembayaran</h2></div><div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Metode</th><th>Status</th><th>Nominal</th><th>Aksi</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><strong>{order.number}</strong></td><td>{order.payment.method}</td><td><span className={`pill ${order.payment.status === "DIBAYAR" ? "paid" : "pending"}`}>{order.payment.status.replaceAll("_", " ")}</span></td><td>Rp{order.payment.amount.toLocaleString("id-ID")}</td><td><button className="text-action" onClick={() => setPaymentDialog(order)}>{order.payment.status === "DIBAYAR" ? "Lihat Bukti" : "Detail Pembayaran"}</button>{order.payment.method === "Tunai" && order.payment.status !== "DIBAYAR" && <button className="text-action" onClick={() => setConfirm({ kind: "payment", order })}>Konfirmasi</button>}</td></tr>)}</tbody></table></div></section>
         )}
 
         {active === "Riwayat Transaksi" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Riwayat Transaksi</h2><button className="primary-button compact" onClick={exportReport}><Download size={16} /> Ekspor</button></div><div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Status Pesanan</th><th>Pembayaran</th><th>Total</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><strong>{order.number}</strong></td><td>{new Date(order.createdAt).toLocaleString("id-ID")}</td><td>{order.status}</td><td>{order.payment.status.replaceAll("_", " ")}</td><td>Rp{order.payment.amount.toLocaleString("id-ID")}</td></tr>)}</tbody></table></div></section>
+          <section className="table-card"><div className="table-toolbar"><h2>Riwayat Transaksi</h2><button className="primary-button compact" onClick={exportReport}><Download size={16} /> Ekspor</button></div><div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal</th><th>Status Pesanan</th><th>Pembayaran</th><th>Total</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><strong>{order.number}</strong></td><td>{new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</td><td>{order.status}</td><td>{order.payment.status.replaceAll("_", " ")}</td><td>Rp{order.payment.amount.toLocaleString("id-ID")}</td></tr>)}</tbody></table></div></section>
         )}
 
         {active === "Kelola Menu" && (
@@ -438,7 +647,7 @@ export default function AdminPage() {
                   <div className="menu-admin-actions">
                     <button onClick={() => openMenuDialog("detail", menu)}>Detail</button>
                     <button onClick={() => openMenuDialog("edit", menu)}>Edit</button>
-                    <button onClick={() => toggleMenu(menu)}>{menu.available ? "Tandai Habis" : "Tersedia"}</button>
+                    <button onClick={() => setConfirm({ kind: "menu-availability", menu })}>{menu.available ? "Tandai Habis" : "Tersedia"}</button>
                     <button onClick={() => setConfirm({ kind: "menu-delete", menu })}>Hapus</button>
                   </div>
                 </article>
@@ -447,32 +656,131 @@ export default function AdminPage() {
           </section>
         )}
 
-        {active === "Persediaan" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Persediaan</h2><button className="primary-button compact" onClick={() => openOperationDialog("inventory")}><Plus size={16} /> Tambah Bahan</button></div><div className="table-wrap"><table><thead><tr><th>Bahan</th><th>Stok</th><th>Minimum</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{(operations.inventory || []).map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{item.quantity} {item.unit}</td><td>{item.minimum} {item.unit}</td><td><span className={`pill ${item.quantity <= item.minimum ? "pending" : "paid"}`}>{item.quantity <= item.minimum ? "Hampir Habis" : "Cukup"}</span></td><td className="row-menu"><button className="icon-button small" onClick={(event) => { event.stopPropagation(); setDropdown(dropdown === item.id ? null : item.id); }}><MoreHorizontal size={17} /></button>{dropdown === item.id && <div className="action-menu"><button onClick={() => openOperationDialog("inventory", item)}>Penyesuaian Stok</button><button onClick={() => setConfirm({ kind: "inventory-delete", id: item.id })}>Hapus</button></div>}</td></tr>)}</tbody></table></div><h3>Riwayat Perubahan Stok</h3><div className="table-wrap"><table><thead><tr><th>Waktu</th><th>Bahan</th><th>Perubahan</th><th>Catatan</th></tr></thead><tbody>{(operations.inventoryHistory || []).map((item) => <tr key={item.id}><td>{new Date(item.createdAt).toLocaleString("id-ID")}</td><td>{item.name}</td><td>{item.quantity}</td><td>{item.note}</td></tr>)}</tbody></table></div></section>
-        )}
+        {active === "Persediaan" && <InventoryPanel />}
 
         {active === "Biaya Operasional" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Biaya Operasional</h2><button className="primary-button compact" onClick={() => openOperationDialog("expenses")}><Plus size={16} /> Tambah Biaya</button></div><div className="table-wrap"><table><thead><tr><th>Tanggal</th><th>Kategori</th><th>Nama</th><th>Nominal</th><th>Aksi</th></tr></thead><tbody>{(operations.expenses || []).map((item) => <tr key={item.id}><td>{item.date}</td><td>{item.category}</td><td>{item.name}</td><td>Rp{item.amount.toLocaleString("id-ID")}</td><td className="row-menu"><button className="icon-button small" onClick={(event) => { event.stopPropagation(); setDropdown(dropdown === item.id ? null : item.id); }}><MoreHorizontal size={17} /></button>{dropdown === item.id && <div className="action-menu"><button onClick={() => openOperationDialog("expenses", item)}>Edit Data</button><button onClick={() => setConfirm({ kind: "expense-delete", id: item.id })}>Hapus Data</button></div>}</td></tr>)}</tbody></table></div></section>
+          <div className="expense-page">
+            <div className="stat-grid expense-summary-grid">
+              <article><div className="stat-icon red"><WalletCards size={20} /></div><div><span>Total Pengeluaran Hari Ini</span><strong>{formatRupiah(operations.expenseSummary?.today)}</strong></div></article>
+              <article><div className="stat-icon amber"><CalendarCheck size={20} /></div><div><span>Total Pengeluaran Bulan Ini</span><strong>{formatRupiah(operations.expenseSummary?.month)}</strong></div></article>
+            </div>
+            <section className="table-card">
+              <div className="table-toolbar expense-toolbar">
+                <h2>Daftar Pengeluaran</h2>
+                <div className="expense-toolbar-actions">
+                  <label className="finance-filter">Kategori
+                    <select value={expenseCategory} onChange={(event) => setExpenseCategory(event.target.value)}>
+                      <option>Semua</option>
+                      {expenseCategories.map((category) => <option key={category}>{category}</option>)}
+                    </select>
+                  </label>
+                  <button className="primary-button compact" onClick={() => openOperationDialog("expenses")}><Plus size={16} /> Tambah Biaya</button>
+                </div>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>Tanggal</th><th>Kategori</th><th>Nama</th><th>Nominal</th><th>Aksi</th></tr></thead>
+                  <tbody>
+                    {visibleExpenses.length === 0 ? (
+                      <tr><td colSpan={5} className="expense-empty">Belum ada biaya untuk kategori ini.</td></tr>
+                    ) : visibleExpenses.map((item) => (
+                      <tr key={item.id}>
+                        <td>{formatDate(item.date)}</td><td>{item.category}</td><td>{item.name}</td><td>{formatRupiah(item.amount)}</td>
+                        <td className="row-menu">
+                          <button className="icon-button small" aria-label={`Tindakan biaya ${item.name}`} onClick={(event) => { event.stopPropagation(); setDropdown(dropdown === item.id ? null : item.id); }}><MoreHorizontal size={17} /></button>
+                          {dropdown === item.id && <div className="action-menu"><button onClick={() => openOperationDialog("expenses", item)}>Edit</button><button onClick={() => setConfirm({ kind: "expense-delete", id: item.id })}>Hapus</button></div>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  {visibleExpenses.length > 0 && <tfoot>
+                    <tr><th colSpan="3">Total daftar pengeluaran</th><th>{formatRupiah(visibleExpenseTotal)}</th><th /></tr>
+                  </tfoot>}
+                </table>
+              </div>
+            </section>
+          </div>
         )}
 
         {active === "Rekap Penjualan" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Rekap Penjualan</h2><div><button className="primary-button compact" onClick={exportReport}><Download size={16} /> Ekspor CSV</button><button className="primary-button compact" onClick={() => window.print()}><Printer size={16} /> Cetak</button></div></div><div className="stat-grid"><article><div className="stat-icon green"><CircleDollarSign size={20} /></div><div><span>Total Dibayar</span><strong>Rp{paid.toLocaleString("id-ID")}</strong></div></article><article><div className="stat-icon blue"><ReceiptText size={20} /></div><div><span>Pesanan Selesai</span><strong>{orders.filter((order) => order.status === "SELESAI").length}</strong></div></article></div><div className="table-wrap"><table><thead><tr><th>Nomor</th><th>Waktu</th><th>Pembayaran</th><th>Total</th></tr></thead><tbody>{orders.map((order) => <tr key={order.id}><td><strong>{order.number}</strong></td><td>{new Date(order.createdAt).toLocaleString("id-ID")}</td><td>{order.payment.status.replaceAll("_", " ")}</td><td>Rp{order.payment.amount.toLocaleString("id-ID")}</td></tr>)}</tbody></table></div></section>
+          <section className="table-card finance-report">
+            <div className="table-toolbar finance-toolbar">
+              <h2>Rincian Laba Rugi</h2>
+              <div className="finance-toolbar-actions">
+                <label className="finance-filter">Periode
+                  <select value={reportPeriod} onChange={(event) => {
+                    const nextPeriod = event.target.value;
+                    if (nextPeriod === "custom" && !customStartDate) {
+                      const today = jakartaDate();
+                      setCustomStartDate(today);
+                      setCustomEndDate(today);
+                    }
+                    setReportPeriod(nextPeriod);
+                  }}>
+                    <option value="today">Hari Ini</option>
+                    <option value="week">Minggu Ini</option>
+                    <option value="month">Bulan Ini</option>
+                    <option value="custom">Pilih Tanggal</option>
+                  </select>
+                </label>
+                <button className="primary-button compact" onClick={exportReport}><Download size={16} /> Ekspor CSV</button>
+                <button className="primary-button compact" onClick={() => window.print()}><Printer size={16} /> Cetak Laporan</button>
+              </div>
+            </div>
+            {reportPeriod === "custom" && (
+              <div className="custom-date-range">
+                <label>Dari tanggal<input type="date" value={customStartDate} onChange={(event) => setCustomStartDate(event.target.value)} /></label>
+                <label>Sampai tanggal<input type="date" value={customEndDate} onChange={(event) => setCustomEndDate(event.target.value)} /></label>
+              </div>
+            )}
+            {financeError && <p className="finance-error" role="alert">{financeError}</p>}
+            <div className="stat-grid finance-summary-grid">
+              <article><div className="stat-icon green"><CircleDollarSign size={20} /></div><div><span>PENDAPATAN KOTOR</span><strong>{formatRupiah(financialReport?.gross)}</strong><small>Dari {financialReport?.paidCount || 0} transaksi lunas</small></div></article>
+              <article><div className="stat-icon red"><WalletCards size={20} /></div><div><span>TOTAL PENGELUARAN</span><strong>{formatRupiah(financialReport?.expenses)}</strong><small>Dari {financialReport?.expenseCount || 0} catatan biaya</small></div></article>
+              <article><div className={`stat-icon ${financialReport?.net < 0 ? "red" : "green"}`}><TrendingUp size={20} /></div><div><span>PENDAPATAN BERSIH</span><strong>{formatRupiah(financialReport?.net)}</strong><small><span className={`finance-margin ${financialReport?.net < 0 ? "loss" : "profit"}`}>{financialReport?.net < 0 ? "Rugi" : `Margin ${financialReport?.margin ?? 0}%`}</span></small></div></article>
+            </div>
+            <div className="finance-period">{financialReport ? `${formatDate(financialReport.startDate)} – ${formatDate(financialReport.endDate)}` : financeLoading ? "Memuat laporan..." : "Laporan belum tersedia"}</div>
+            <div className="table-wrap">
+              <table>
+                <thead><tr><th>Nomor</th><th>Waktu</th><th>Metode</th><th>Pembayaran</th><th>Total</th></tr></thead>
+                <tbody>
+                  {(financialReport?.orders || []).map((order) => (
+                    <tr key={order.id}>
+                      <td><strong>{order.number}</strong></td>
+                      <td>{new Date(order.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</td>
+                      <td>{order.method}</td>
+                      <td><span className={`pill ${order.paymentStatus === "DIBAYAR" ? "paid" : "pending"}`}>{order.paymentStatus.replaceAll("_", " ")}</span></td>
+                      <td>{formatRupiah(order.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!financeLoading && !financeError && !financialReport?.orders?.length && <p className="expense-empty">Tidak ada transaksi pada periode ini.</p>}
+            </div>
+          </section>
         )}
 
         {active === "Closing Harian" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Closing Harian</h2><button className="primary-button compact" onClick={() => openOperationDialog("closings")}>Buat Closing</button></div><div className="table-wrap"><table><thead><tr><th>Tanggal</th><th>Penjualan</th><th>Pengeluaran</th><th>Bersih</th><th>Catatan</th></tr></thead><tbody>{(operations.closings || []).map((item) => <tr key={item.id}><td>{item.date}</td><td>Rp{item.sales.toLocaleString("id-ID")}</td><td>Rp{item.expenses.toLocaleString("id-ID")}</td><td>Rp{item.net.toLocaleString("id-ID")}</td><td>{item.note || "-"}</td></tr>)}</tbody></table></div></section>
+          <section className="table-card"><div className="table-toolbar"><h2>Closing Harian</h2><button className="primary-button compact" onClick={() => openOperationDialog("closings")}>Buat Closing</button></div><div className="table-wrap"><table><thead><tr><th>Tanggal</th><th>Penjualan</th><th>Pengeluaran</th><th>Bersih</th><th>Catatan</th></tr></thead><tbody>{(operations.closings || []).map((item) => <tr key={item.id}><td>{formatDate(item.date)}</td><td>Rp{item.sales.toLocaleString("id-ID")}</td><td>Rp{item.expenses.toLocaleString("id-ID")}</td><td>Rp{item.net.toLocaleString("id-ID")}</td><td>{item.note || "-"}</td></tr>)}</tbody></table></div></section>
         )}
 
         {active === "Audit Log" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Audit Log</h2></div><div className="table-wrap"><table><thead><tr><th>Waktu</th><th>Tindakan</th><th>Detail</th></tr></thead><tbody>{(operations.audit || []).map((item) => <tr key={item.id}><td>{new Date(item.createdAt).toLocaleString("id-ID")}</td><td><span className="pill">{item.action}</span></td><td>{item.detail}</td></tr>)}</tbody></table></div></section>
+          <section className="table-card"><div className="table-toolbar"><h2>Audit Log</h2></div><div className="table-wrap"><table><thead><tr><th>Waktu</th><th>Tindakan</th><th>Detail</th></tr></thead><tbody>{(operations.audit || []).map((item) => <tr key={item.id}><td>{new Date(item.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</td><td><span className="pill">{item.action}</span></td><td>{item.detail}</td></tr>)}</tbody></table></div></section>
         )}
 
         {active === "Kelola Pengguna" && (
-          <section className="table-card"><div className="table-toolbar"><h2>Pengguna Internal</h2><button className="primary-button compact" onClick={() => openOperationDialog("users")}><Plus size={16} /> Tambah Pengguna</button></div><div className="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{(operations.users || []).map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{item.email}</td><td>{item.role}</td><td><span className={`pill ${item.active ? "paid" : "pending"}`}>{item.active ? "Aktif" : "Nonaktif"}</span></td><td><button className="text-action" onClick={() => saveOperation("users", { ...item, active: !item.active })}>{item.active ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>)}</tbody></table></div></section>
+          <section className="table-card"><div className="table-toolbar"><h2>Pengguna Internal</h2><button className="primary-button compact" onClick={() => openOperationDialog("users")}><Plus size={16} /> Tambah Pengguna</button></div><div className="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{(operations.users || []).map((item) => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{item.email}</td><td>{item.role}</td><td><span className={`pill ${item.active ? "paid" : "pending"}`}>{item.active ? "Aktif" : "Nonaktif"}</span></td><td><button className="text-action" onClick={() => setConfirm({ kind: "user-status", user: item })}>{item.active ? "Nonaktifkan" : "Aktifkan"}</button></td></tr>)}</tbody></table></div></section>
         )}
 
         {active === "Pengaturan Sistem" && (
-          <section className="table-card"><form className="settings-form" onSubmit={saveSettings}><label>Nama Warung<input name="name" defaultValue={settings.name || ""} required /></label><label>Alamat<textarea name="address" defaultValue={settings.address || ""} /></label><div className="form-grid"><label>Jam Buka<input name="openTime" type="time" defaultValue={settings.openTime || "08:00"} /></label><label>Jam Tutup<input name="closeTime" type="time" defaultValue={settings.closeTime || "21:00"} /></label></div><button className="primary-button" type="submit">Simpan Pengaturan</button></form></section>
+          <section className="table-card">
+            <div className="table-toolbar"><h2>Pengaturan Warung</h2><button className="primary-button compact" onClick={openSettingsDialog}>Edit Pengaturan</button></div>
+            <dl className="settings-summary">
+              <div><dt>Nama Warung</dt><dd>{settings.name || "Belum diatur"}</dd></div>
+              <div><dt>Alamat</dt><dd>{settings.address || "Belum diatur"}</dd></div>
+              <div><dt>Jam Operasional</dt><dd>{settings.openTime || "08:00"} – {settings.closeTime || "21:00"}</dd></div>
+            </dl>
+          </section>
         )}
       </section>
 
@@ -526,25 +834,15 @@ export default function AdminPage() {
               <button type="button" aria-label="Tutup" onClick={() => setOperationDialog(null)} disabled={savingOperation}>×</button>
             </header>
             <form className="menu-editor admin-operation-form" onSubmit={submitOperationDialog}>
-              {operationDialog.type === "inventory" && (
-                <>
-                  <p className="admin-dialog-description">{operationDialog.item ? "Perbarui stok dan batas minimum bahan ini." : "Masukkan informasi bahan yang akan dicatat di persediaan."}</p>
-                  <label>Nama bahan<input value={operationForm.name} onChange={(event) => setOperationForm({ ...operationForm, name: event.target.value })} maxLength={100} required /></label>
-                  <div className="admin-form-grid">
-                    <label>{operationDialog.item ? "Jumlah stok terbaru" : "Jumlah stok"}<input type="number" value={operationForm.quantity} onChange={(event) => setOperationForm({ ...operationForm, quantity: event.target.value })} min="0" step="1" required /></label>
-                    <label>Satuan<input list="inventory-units" value={operationForm.unit} onChange={(event) => setOperationForm({ ...operationForm, unit: event.target.value })} maxLength={20} required /><datalist id="inventory-units"><option value="kg" /><option value="gram" /><option value="liter" /><option value="ml" /><option value="pcs" /><option value="pack" /></datalist></label>
-                    <label>Batas minimum<input type="number" value={operationForm.minimum} onChange={(event) => setOperationForm({ ...operationForm, minimum: event.target.value })} min="0" step="1" required /></label>
-                  </div>
-                  {operationDialog.item && <label>Catatan penyesuaian<input value={operationForm.note} onChange={(event) => setOperationForm({ ...operationForm, note: event.target.value })} maxLength={200} placeholder="Contoh: stok masuk dari pemasok" /></label>}
-                </>
-              )}
-
               {operationDialog.type === "expenses" && (
                 <>
                   <p className="admin-dialog-description">{operationDialog.item ? "Perbarui rincian biaya operasional." : "Catat pengeluaran agar tercakup dalam laporan dan closing."}</p>
                   <div className="admin-form-grid">
                     <label>Tanggal<input type="date" value={operationForm.date} onChange={(event) => setOperationForm({ ...operationForm, date: event.target.value })} required /></label>
-                    <label>Kategori<input value={operationForm.category} onChange={(event) => setOperationForm({ ...operationForm, category: event.target.value })} maxLength={60} required /></label>
+                    <label>Kategori<select value={operationForm.category} onChange={(event) => setOperationForm({ ...operationForm, category: event.target.value })} required>
+                      {!expenseCategories.includes(operationForm.category) && operationForm.category && <option value={operationForm.category}>{operationForm.category}</option>}
+                      {expenseCategories.map((category) => <option key={category} value={category}>{category}</option>)}
+                    </select></label>
                   </div>
                   <label>Nama pengeluaran<input value={operationForm.name} onChange={(event) => setOperationForm({ ...operationForm, name: event.target.value })} maxLength={100} required /></label>
                   <label>Nominal (Rp)<input type="number" value={operationForm.amount} onChange={(event) => setOperationForm({ ...operationForm, amount: event.target.value })} min="1" step="1" required /></label>
@@ -588,20 +886,136 @@ export default function AdminPage() {
         </div>
       )}
 
+      {orderDialog && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setOrderDialog(null)}>
+          <section className="menu-dialog admin-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="order-dialog-title">
+            <header className="menu-dialog-header">
+              <div><span className="admin-dialog-eyebrow">RINCIAN PESANAN</span><h2 id="order-dialog-title">{orderDialog.number}</h2></div>
+              <button type="button" aria-label="Tutup" onClick={() => setOrderDialog(null)}>×</button>
+            </header>
+            <div className="order-dialog-summary">
+              <span>Status: <strong>{orderDialog.status}</strong></span>
+              <span>Pembayaran: <strong>{orderDialog.payment.status.replaceAll("_", " ")}</strong></span>
+              <span>Metode: <strong>{orderDialog.payment.method}</strong></span>
+              <span>Waktu: <strong>{new Date(orderDialog.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</strong></span>
+              <span>Layanan: <strong>{orderDialog.serviceType === "DINE_IN" ? `Makan di tempat · Meja ${orderDialog.tableNumber}` : "Takeaway"}</strong></span>
+            </div>
+            <div className="order-dialog-items">
+              <h3>Item Pesanan</h3>
+              {orderDialog.items.map((item, index) => (
+                <div key={`${item.name}-${index}`}>
+                  <span>{item.quantity} × {item.name}</span>
+                  <strong>Rp{(item.unitPrice * item.quantity).toLocaleString("id-ID")}</strong>
+                </div>
+              ))}
+              {orderDialog.note && <p>Catatan: {orderDialog.note}</p>}
+              <div className="order-dialog-total"><span>Total</span><strong>Rp{orderDialog.payment.amount.toLocaleString("id-ID")}</strong></div>
+            </div>
+            <footer className="menu-dialog-footer"><button type="button" onClick={() => setOrderDialog(null)}>Tutup</button></footer>
+          </section>
+        </div>
+      )}
+
+      {paymentDialog && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setPaymentDialog(null)}>
+          <section className="menu-dialog admin-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="payment-dialog-title">
+            <header className="menu-dialog-header">
+              <div>
+                <span className="admin-dialog-eyebrow">DETAIL TRANSAKSI</span>
+                <h2 id="payment-dialog-title">{paymentDialog.payment.status === "DIBAYAR" ? "Bukti Pembayaran" : "Detail Pembayaran"}</h2>
+              </div>
+              <button type="button" aria-label="Tutup" onClick={() => setPaymentDialog(null)}>×</button>
+            </header>
+            <div className="payment-proof-summary">
+              <div><span>Nomor Pesanan</span><strong>{paymentDialog.number}</strong></div>
+              <div><span>Status</span><strong>{paymentDialog.payment.status.replaceAll("_", " ")}</strong></div>
+              <div><span>Metode</span><strong>{paymentDialog.payment.method}</strong></div>
+              <div><span>Nominal</span><strong>Rp{paymentDialog.payment.amount.toLocaleString("id-ID")}</strong></div>
+              <div><span>Pesanan dibuat</span><strong>{new Date(paymentDialog.createdAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</strong></div>
+              {paymentDialog.payment.transactionId && <div><span>Referensi transaksi</span><strong>{paymentDialog.payment.transactionId}</strong></div>}
+              {paymentDialog.payment.transactionStatus && <div><span>Status gateway</span><strong>{paymentDialog.payment.transactionStatus.replaceAll("_", " ")}</strong></div>}
+              {paymentDialog.payment.expiresAt && paymentDialog.payment.status !== "DIBAYAR" && <div><span>Batas pembayaran</span><strong>{new Date(paymentDialog.payment.expiresAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</strong></div>}
+            </div>
+            {paymentDialog.payment.method === "QRIS" && paymentDialog.payment.status === "MENUNGGU" && (
+              <div className="payment-proof-qr">
+                {paymentDialog.payment.qrContent
+                  ? <QRCodeSVG value={paymentDialog.payment.qrContent} size={180} />
+                  : <p>QRIS transaksi ini tidak tersedia.</p>}
+                <p>QRIS untuk pesanan {paymentDialog.number}</p>
+              </div>
+            )}
+            {paymentDialog.payment.status === "DIBAYAR" && paymentDialog.payment.method === "QRIS" && (
+              <p className="payment-proof-note">Pembayaran QRIS tercatat lunas. Referensi transaksi di atas dapat digunakan untuk mencocokkan pembayaran.</p>
+            )}
+            {paymentDialog.payment.method === "Tunai" && paymentDialog.payment.status === "DIBAYAR" && (
+              <p className="payment-proof-note">Pembayaran tunai telah dicatat lunas oleh admin.</p>
+            )}
+            <footer className="menu-dialog-footer">
+              <button type="button" onClick={() => setPaymentDialog(null)}>Tutup</button>
+              {paymentDialog.payment.method === "Tunai" && paymentDialog.payment.status !== "DIBAYAR" && (
+                <button type="button" className="primary-button compact" onClick={() => { setConfirm({ kind: "payment", order: paymentDialog }); setPaymentDialog(null); }}>Konfirmasi Pembayaran</button>
+              )}
+            </footer>
+          </section>
+        </div>
+      )}
+
+      {notificationDialog && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setNotificationDialog(false)}>
+          <section className="menu-dialog admin-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="notification-dialog-title">
+            <header className="menu-dialog-header">
+              <div><span className="admin-dialog-eyebrow">SIPENYET · ADMIN</span><h2 id="notification-dialog-title">Notifikasi</h2></div>
+              <button type="button" aria-label="Tutup" onClick={() => setNotificationDialog(false)}>×</button>
+            </header>
+            <div className="notification-list">
+              {unpaidOrders.map((order) => (
+                <button key={order.id} type="button" onClick={() => { selectTab("Pembayaran"); setNotificationDialog(false); }}>
+                  <strong>Pembayaran belum lunas</strong><span>Pesanan {order.number} · {order.payment.method}</span>
+                </button>
+              ))}
+              {lowStockItems.map((item) => (
+                <button key={item.id} type="button" onClick={() => { selectTab("Persediaan"); setNotificationDialog(false); }}>
+                  <strong>Stok hampir habis</strong><span>{item.name} · tersisa {item.quantity} {item.unit}</span>
+                </button>
+              ))}
+              {alertCount === 0 && <p>Tidak ada notifikasi baru.</p>}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {settingsDialog && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && !savingSettings && setSettingsDialog(false)}>
+          <section className="menu-dialog admin-operation-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
+            <header className="menu-dialog-header">
+              <div><span className="admin-dialog-eyebrow">SIPENYET · ADMIN</span><h2 id="settings-dialog-title">Edit Pengaturan Warung</h2></div>
+              <button type="button" aria-label="Tutup" onClick={() => setSettingsDialog(false)} disabled={savingSettings}>×</button>
+            </header>
+            <form className="menu-editor settings-form" onSubmit={saveSettings}>
+              <label>Nama Warung<input name="name" value={settingsForm.name || ""} onChange={(event) => setSettingsForm({ ...settingsForm, name: event.target.value })} maxLength={100} required /></label>
+              <label>Alamat<textarea name="address" value={settingsForm.address || ""} onChange={(event) => setSettingsForm({ ...settingsForm, address: event.target.value })} maxLength={500} rows={3} /></label>
+              <div className="admin-form-grid">
+                <label>Jam Buka<input name="openTime" type="time" value={settingsForm.openTime || ""} onChange={(event) => setSettingsForm({ ...settingsForm, openTime: event.target.value })} /></label>
+                <label>Jam Tutup<input name="closeTime" type="time" value={settingsForm.closeTime || ""} onChange={(event) => setSettingsForm({ ...settingsForm, closeTime: event.target.value })} /></label>
+              </div>
+              <footer className="menu-dialog-footer">
+                <button type="button" onClick={() => setSettingsDialog(false)} disabled={savingSettings}>Batal</button>
+                <button className="primary-button compact" type="submit" disabled={savingSettings}>{savingSettings ? "Menyimpan..." : "Simpan Pengaturan"}</button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      )}
+
       {confirm && (
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setConfirm(null)}>
           <section className="confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
-            <span className={`admin-confirm-mark${confirm.kind !== "payment" ? " destructive" : ""}`}>{confirm.kind === "payment" ? "✓" : "!"}</span>
+            <span className={`admin-confirm-mark${confirmIsDestructive ? " destructive" : ""}`}>{confirmIsDestructive ? "!" : "✓"}</span>
             <h2 id="confirm-dialog-title">{confirmTitle}</h2>
             <p>{confirmMessage}</p>
             <div className="admin-confirm-actions">
               <button type="button" onClick={() => setConfirm(null)}>Batal</button>
-              <button type="button" className={confirm.kind === "payment" ? "confirm-primary" : "danger"} onClick={() => {
-          if (confirm.kind === "payment") confirmPayment(confirm.order);
-          else if (confirm.kind === "menu-delete") deleteMenu(confirm.menu);
-          else if (confirm.kind === "inventory-delete") deleteOperation("inventory", confirm.id);
-          else if (confirm.kind === "expense-delete") deleteOperation("expenses", confirm.id);
-        }}>{confirmAction}</button>
+              <button type="button" className={confirmIsDestructive ? "danger" : "confirm-primary"} onClick={performConfirmedAction}>{confirmAction}</button>
             </div>
           </section>
         </div>

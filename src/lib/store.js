@@ -2,6 +2,7 @@ import { pool } from "@/lib/db";
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
 import { createDynamicQrisTransaction } from "@/lib/payment-gateway";
+import { consumeInventoryForOrder, restoreInventoryForCancelledOrder } from "@/lib/inventory";
 
 export async function getMenus() {
   const result = await pool.query(`
@@ -70,6 +71,7 @@ export async function getOrders() {
 }
 
 export async function createOrder(payload) {
+  await expireUnpaidQrisOrders();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -120,6 +122,7 @@ export async function createOrder(payload) {
         VALUES ($1,$2,$3,$4,$5,$6)
       `, [randomUUID(), orderId, item.menuId, item.name, item.quantity, item.unitPrice]);
     }
+    await consumeInventoryForOrder(client, { orderId, orderNumber: number, items });
     const paymentStatus = payload.paymentMethod === "QRIS" ? "MENUNGGU" : "BELUM_DIBAYAR";
     const paymentId = randomUUID();
     await client.query(`
@@ -156,24 +159,49 @@ export async function getOrderByNumber(number) {
   return orders.find((order) => order.number.toLowerCase() === String(number).toLowerCase()) || null;
 }
 
-export async function updateOrderStatus(id, status, reason) {
-  const orderResult = await pool.query(`SELECT "id","number","status" FROM "Order" WHERE "id"=$1`, [id]);
-  if (!orderResult.rows.length) throw new Error("Pesanan tidak ditemukan");
-  const order = orderResult.rows[0];
-  const allowed = { DITERIMA: ["DIPROSES", "DIBATALKAN"], DIPROSES: ["SELESAI", "DIBATALKAN"], SELESAI: [], DIBATALKAN: [] };
-  if (!allowed[order.status]?.includes(status)) throw new Error("Transisi status tidak valid");
-  const now = new Date();
-  await pool.query(`
-    UPDATE "Order"
-    SET "status"=$1, "cancellationReason"=$2, "updatedAt"=$3
-    WHERE "id"=$4
-  `, [status, status === "DIBATALKAN" ? (reason || "Dibatalkan oleh Admin") : null, now, id]);
-  await pool.query(`
-    INSERT INTO "OrderStatusHistory" ("id","orderId","status","note","createdAt")
-    VALUES ($1,$2,$3,$4,$5)
-  `, [randomUUID(), id, status, reason || null, now]);
-  await logAudit("PESANAN", `Mengubah pesanan ${order.number} menjadi ${status}`);
-  return getOrderById(id);
+export async function updateOrderStatus(id, status, reason, actor) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const orderResult = await client.query(`
+      SELECT "id","number","status" FROM "Order" WHERE "id"=$1 FOR UPDATE
+    `, [id]);
+    if (!orderResult.rows.length) throw new Error("Pesanan tidak ditemukan");
+    const order = orderResult.rows[0];
+    const allowed = { DITERIMA: ["DIPROSES", "DIBATALKAN"], DIPROSES: ["SELESAI", "DIBATALKAN"], SELESAI: [], DIBATALKAN: [] };
+    if (!allowed[order.status]?.includes(status)) throw new Error("Transisi status tidak valid");
+    if (status === "DIBATALKAN" && order.status === "DITERIMA") {
+      await restoreInventoryForCancelledOrder(client, {
+        orderId: id,
+        orderNumber: order.number,
+        actor,
+      });
+    }
+    const now = new Date();
+    await client.query(`
+      UPDATE "Order"
+      SET "status"=$1, "cancellationReason"=$2, "updatedAt"=$3
+      WHERE "id"=$4
+    `, [status, status === "DIBATALKAN" ? (reason || "Dibatalkan oleh Admin") : null, now, id]);
+    await client.query(`
+      INSERT INTO "OrderStatusHistory" ("id","orderId","status","note","createdAt")
+      VALUES ($1,$2,$3,$4,$5)
+    `, [randomUUID(), id, status, reason || null, now]);
+    const inventoryNote = status === "DIBATALKAN" && order.status === "DIPROSES"
+      ? " (stok tidak dikembalikan karena pesanan sudah diproses)"
+      : "";
+    await client.query(`
+      INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+      VALUES ($1,'PESANAN',$2,$3)
+    `, [randomUUID(), `Mengubah pesanan ${order.number} menjadi ${status}${inventoryNote}`, now]);
+    await client.query("COMMIT");
+    return getOrderById(id);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getOrderById(id) {
@@ -191,6 +219,137 @@ export async function confirmPayment(id) {
   if (!result.rowCount) throw new Error("Pesanan tidak ditemukan");
   await logAudit("PEMBAYARAN", `Mengonfirmasi pembayaran pesanan ${id}`);
   return getOrderById(id);
+}
+
+export async function updateGatewayPaymentStatus(orderId, gatewayId, paymentStatus, transactionStatus) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query(`
+      SELECT o."id",o."number",o."status" AS "orderStatus",
+             p."id" AS "paymentId",p."status" AS "paymentStatus",
+             pt."gatewayId",pt."status" AS "transactionStatus"
+      FROM "Order" o
+      JOIN "Payment" p ON p."orderId"=o."id"
+      JOIN "PaymentTransaction" pt ON pt."paymentId"=p."id"
+      WHERE o."id"=$1
+      FOR UPDATE OF o,p,pt
+    `, [orderId]);
+    if (!result.rowCount) throw new Error("Transaksi pembayaran tidak ditemukan.");
+    const current = result.rows[0];
+    if (current.gatewayId !== gatewayId) throw new Error("Referensi transaksi pembayaran tidak cocok.");
+
+    const currentTerminal = ["DIBAYAR", "DIKEMBALIKAN"].includes(current.paymentStatus);
+    const incomingPending = ["MENUNGGU", "BELUM_DIBAYAR"].includes(paymentStatus);
+    if (
+      (currentTerminal && paymentStatus !== "DIKEMBALIKAN" && paymentStatus !== current.paymentStatus)
+      || (["GAGAL", "KEDALUWARSA"].includes(current.paymentStatus) && incomingPending)
+    ) {
+      await client.query("COMMIT");
+      return getOrderById(orderId);
+    }
+    if (current.paymentStatus === paymentStatus && current.transactionStatus === transactionStatus) {
+      await client.query("COMMIT");
+      return getOrderById(orderId);
+    }
+
+    const now = new Date();
+    if (
+      ["GAGAL", "KEDALUWARSA"].includes(paymentStatus)
+      && current.orderStatus === "DITERIMA"
+    ) {
+      await restoreInventoryForCancelledOrder(client, {
+        orderId,
+        orderNumber: current.number,
+        actor: "Sistem",
+      });
+      await client.query(`
+        UPDATE "Order"
+        SET "status"='DIBATALKAN',"cancellationReason"=$1,"updatedAt"=$2
+        WHERE "id"=$3
+      `, ["Pembayaran gagal atau kedaluwarsa sebelum pesanan diproses", now, orderId]);
+      await client.query(`
+        INSERT INTO "OrderStatusHistory" ("id","orderId","status","note","createdAt")
+        VALUES ($1,$2,'DIBATALKAN',$3,$4)
+      `, [randomUUID(), orderId, "Persediaan dikembalikan karena pembayaran tidak berhasil", now]);
+    }
+
+    await client.query(`UPDATE "Payment" SET "status"=$1 WHERE "id"=$2`, [paymentStatus, current.paymentId]);
+    await client.query(`
+      UPDATE "PaymentTransaction" SET "status"=$1,"updatedAt"=$2
+      WHERE "gatewayId"=$3
+    `, [transactionStatus, now, gatewayId]);
+    const auditDetail = paymentStatus === "DIBAYAR" && current.orderStatus === "DIBATALKAN"
+      ? `Pembayaran pesanan ${current.number} diterima setelah pesanan dibatalkan; perlu tindak lanjut pengembalian dana`
+      : `Status pembayaran pesanan ${current.number} menjadi ${paymentStatus}`;
+    await client.query(`
+      INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+      VALUES ($1,'PEMBAYARAN',$2,$3)
+    `, [randomUUID(), auditDetail, now]);
+    await client.query("COMMIT");
+    return getOrderById(orderId);
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function expireUnpaidQrisOrders() {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const now = new Date();
+    const expiredResult = await client.query(`
+      SELECT o."id",o."number",o."status",p."id" AS "paymentId",pt."gatewayId"
+      FROM "Order" o
+      JOIN "Payment" p ON p."orderId"=o."id"
+      JOIN "PaymentTransaction" pt ON pt."paymentId"=p."id"
+      WHERE o."status"='DITERIMA'
+        AND p."status"='MENUNGGU'
+        AND pt."expiresAt" IS NOT NULL
+        AND pt."expiresAt" <= $1
+      ORDER BY pt."expiresAt",o."id"
+      FOR UPDATE OF o,p,pt SKIP LOCKED
+    `, [now]);
+
+    for (const order of expiredResult.rows) {
+      await restoreInventoryForCancelledOrder(client, {
+        orderId: order.id,
+        orderNumber: order.number,
+        actor: "Sistem",
+      });
+      await client.query(`
+        UPDATE "Payment" SET "status"='KEDALUWARSA' WHERE "id"=$1
+      `, [order.paymentId]);
+      await client.query(`
+        UPDATE "PaymentTransaction" SET "status"='expired',"updatedAt"=$1
+        WHERE "gatewayId"=$2
+      `, [now, order.gatewayId]);
+      await client.query(`
+        UPDATE "Order"
+        SET "status"='DIBATALKAN',"cancellationReason"='Pembayaran QRIS kedaluwarsa sebelum diproses',"updatedAt"=$1
+        WHERE "id"=$2
+      `, [now, order.id]);
+      await client.query(`
+        INSERT INTO "OrderStatusHistory" ("id","orderId","status","note","createdAt")
+        VALUES ($1,$2,'DIBATALKAN','Stok dikembalikan karena QRIS kedaluwarsa',$3)
+      `, [randomUUID(), order.id, now]);
+      await client.query(`
+        INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+        VALUES ($1,'PEMBAYARAN',$2,$3)
+      `, [randomUUID(), `Pesanan ${order.number} kedaluwarsa; stok dikembalikan`, now]);
+    }
+
+    await client.query("COMMIT");
+    return expiredResult.rowCount;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function updateMenu(id, changes) {
@@ -242,12 +401,18 @@ export async function getOperations(type) {
   if (type) {
     if (type === "inventoryHistory") {
       const result = await pool.query(`
-        SELECT it."id",i."name",it."quantity",it."note",it."createdAt"
+        SELECT it."id",i."name",i."unit",it."type",it."quantity",it."balanceAfter",
+               it."orderId",it."createdBy",it."note",it."createdAt"
         FROM "InventoryTransaction" it
         JOIN "Ingredient" i ON i."id"=it."ingredientId"
-        ORDER BY it."createdAt" DESC
+        ORDER BY it."createdAt" DESC,it."id" DESC
+        LIMIT 500
       `);
-      return result.rows;
+      return result.rows.map((row) => ({
+        ...row,
+        quantity: Number(row.quantity),
+        balanceAfter: row.balanceAfter === null ? null : Number(row.balanceAfter),
+      }));
     }
     const table = {
       inventory: "Ingredient",
@@ -260,24 +425,50 @@ export async function getOperations(type) {
     if (!table) throw new Error("Jenis data tidak valid");
     if (type === "inventory") {
       const result = await pool.query(`SELECT "id","name","unit","quantity","minimum" FROM "Ingredient" ORDER BY "name"`);
-      return result.rows;
+      return result.rows.map((row) => ({
+        ...row,
+        quantity: Number(row.quantity),
+        minimum: Number(row.minimum),
+      }));
     }
-    if (type === "inventoryHistory") {
+    if (type === "expenses") {
       const result = await pool.query(`
-        SELECT it."id",i."name",it."quantity",it."note",it."createdAt"
-        FROM "InventoryTransaction" it
-        JOIN "Ingredient" i ON i."id"=it."ingredientId"
-        ORDER BY it."createdAt" DESC
+        SELECT "id","category","name","amount",
+               to_char("date",'YYYY-MM-DD') AS "date","description","createdAt"
+        FROM "OperationalExpense"
+        ORDER BY "date" DESC,"createdAt" DESC
       `);
       return result.rows;
     }
-    if (type === "expenses") {
-      const result = await pool.query(`SELECT "id","category","name","amount","date","createdAt" FROM "OperationalExpense" ORDER BY "date" DESC`);
-      return result.rows.map((row) => ({ ...row, date: new Date(row.date).toISOString().slice(0, 10) }));
-    }
     if (type === "closings") {
-      const result = await pool.query(`SELECT "id","date","sales","expenses","net","note","createdAt" FROM "DailyClosing" ORDER BY "date" DESC`);
-      return result.rows.map((row) => ({ ...row, date: new Date(row.date).toISOString().slice(0, 10) }));
+      const result = await pool.query(`
+        SELECT d."id",to_char(d."date",'YYYY-MM-DD') AS "date",
+               COALESCE(s."sales",0)::bigint AS "sales",
+               COALESCE(e."expenses",0)::bigint AS "expenses",
+               (COALESCE(s."sales",0)-COALESCE(e."expenses",0))::bigint AS "net",
+               d."note",d."createdAt"
+        FROM "DailyClosing" d
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(SUM(p."amount"),0) AS "sales"
+          FROM "Order" o
+          JOIN "Payment" p ON p."orderId"=o."id"
+          WHERE p."status"='DIBAYAR'
+            AND o."createdAt" >= (d."date"::date::timestamp AT TIME ZONE 'Asia/Jakarta')
+            AND o."createdAt" < ((d."date"::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')
+        ) s ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT COALESCE(SUM(oe."amount"),0) AS "expenses"
+          FROM "OperationalExpense" oe
+          WHERE oe."date"::date=d."date"::date
+        ) e ON TRUE
+        ORDER BY d."date" DESC,d."createdAt" DESC
+      `);
+      return result.rows.map((row) => ({
+        ...row,
+        sales: Number(row.sales),
+        expenses: Number(row.expenses),
+        net: Number(row.net),
+      }));
     }
     if (type === "audit") {
       const result = await pool.query(`SELECT "id","action","detail","createdAt" FROM "AuditLog" ORDER BY "createdAt" DESC`);
@@ -290,12 +481,81 @@ export async function getOperations(type) {
     const result = await pool.query(`SELECT "id","name","address","openTime","closeTime","qrUrl" FROM "StoreSetting" WHERE "id"='store'`);
     return result.rows[0] || null;
   }
-  const [inventory, expenses, closings, audit, users, settings] = await Promise.all([
+  const [inventory, expenses, closings, audit, users, settings, expenseSummary] = await Promise.all([
     getOperations("inventory"), getOperations("expenses"), getOperations("closings"),
-    getOperations("audit"), getOperations("users"), getOperations("settings"),
+    getOperations("audit"), getOperations("users"), getOperations("settings"), getExpenseSummary(),
   ]);
-  const inventoryHistory = await getOperations("inventoryHistory");
-  return { inventory, inventoryHistory, expenses, closings, audit, users, settings };
+  return { inventory, expenses, closings, audit, users, settings, expenseSummary };
+}
+
+function getJakartaDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+async function getExpenseSummary() {
+  const today = getJakartaDate();
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const result = await pool.query(`
+    SELECT
+      COALESCE(SUM("amount") FILTER (WHERE "date"::date=$1::date),0)::bigint AS "today",
+      COALESCE(SUM("amount") FILTER (WHERE "date"::date >= $2::date AND "date"::date < ($2::date + INTERVAL '1 month')),0)::bigint AS "month"
+    FROM "OperationalExpense"
+  `, [today, monthStart]);
+  return {
+    today: Number(result.rows[0].today),
+    month: Number(result.rows[0].month),
+  };
+}
+
+export async function getFinancialReport(startDate, endDate) {
+  const startAt = `${startDate}T00:00:00.000+07:00`;
+  const endAt = `${endDate}T23:59:59.999+07:00`;
+  const [salesResult, expenseResult, ordersResult] = await Promise.all([
+    pool.query(`
+      SELECT COUNT(*) FILTER (WHERE p."status"='DIBAYAR')::int AS "paidCount",
+             COALESCE(SUM(p."amount") FILTER (WHERE p."status"='DIBAYAR'),0)::bigint AS "gross"
+      FROM "Order" o
+      LEFT JOIN "Payment" p ON p."orderId"=o."id"
+      WHERE o."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz
+    `, [startAt, endAt]),
+    pool.query(`
+      SELECT COUNT(*)::int AS "expenseCount",
+             COALESCE(SUM("amount"),0)::bigint AS "expenses"
+      FROM "OperationalExpense"
+      WHERE "date"::date BETWEEN $1::date AND $2::date
+    `, [startDate, endDate]),
+    pool.query(`
+      SELECT o."id",o."number",o."createdAt",
+             COALESCE(p."method",'—') AS "method",
+             COALESCE(p."status",'BELUM_DIBAYAR') AS "paymentStatus",
+             COALESCE(p."amount",0)::int AS "amount"
+      FROM "Order" o
+      LEFT JOIN "Payment" p ON p."orderId"=o."id"
+      WHERE o."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz
+      ORDER BY o."createdAt" DESC,o."id" DESC
+    `, [startAt, endAt]),
+  ]);
+  const gross = Number(salesResult.rows[0].gross);
+  const expenses = Number(expenseResult.rows[0].expenses);
+  const net = gross - expenses;
+  return {
+    startDate,
+    endDate,
+    gross,
+    paidCount: salesResult.rows[0].paidCount,
+    expenses,
+    expenseCount: expenseResult.rows[0].expenseCount,
+    net,
+    margin: gross > 0 ? ((net / gross) * 100).toFixed(1) : "0",
+    orders: ordersResult.rows,
+  };
 }
 
 export async function saveOperation(type, payload) {
@@ -309,35 +569,63 @@ export async function saveOperation(type, payload) {
     await logAudit("PENGATURAN", "Mengubah pengaturan sistem");
     return result.rows[0];
   }
-  if (type === "inventory") {
-    if (payload.id) {
-      const before = await pool.query(`SELECT "quantity","name" FROM "Ingredient" WHERE "id"=$1`, [payload.id]);
-      if (!before.rowCount) throw new Error("Bahan tidak ditemukan");
-      const result = await pool.query(`UPDATE "Ingredient" SET "name"=$1,"quantity"=$2,"unit"=$3,"minimum"=$4,"updatedAt"=$5 WHERE "id"=$6 RETURNING *`, [payload.name, Number(payload.quantity), payload.unit, Number(payload.minimum), new Date(), payload.id]);
-      if (!result.rowCount) throw new Error("Bahan tidak ditemukan");
-      await pool.query(`INSERT INTO "InventoryTransaction" ("id","ingredientId","quantity","note","createdAt") VALUES ($1,$2,$3,$4,$5)`, [randomUUID(), payload.id, Number(payload.quantity) - before.rows[0].quantity, payload.note || "Penyesuaian stok", new Date()]);
-      await logAudit("PERSEDIAAN", `Menyesuaikan stok ${payload.name}`);
-      return result.rows[0];
-    }
-    const id = randomUUID();
-    const result = await pool.query(`INSERT INTO "Ingredient" ("id","name","unit","quantity","minimum","updatedAt") VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [id, payload.name, payload.unit, Number(payload.quantity), Number(payload.minimum), new Date()]);
-    await logAudit("PERSEDIAAN", `Menambahkan bahan ${payload.name}`);
-    return result.rows[0];
-  }
   if (type === "expenses") {
-    if (payload.id) {
-      const result = await pool.query(`UPDATE "OperationalExpense" SET "category"=$1,"name"=$2,"amount"=$3,"date"=$4,"description"=$5 WHERE "id"=$6 RETURNING *`, [payload.category, payload.name, Number(payload.amount), payload.date, payload.description || null, payload.id]);
-      if (!result.rowCount) throw new Error("Biaya tidak ditemukan");
-      await logAudit("BIAYA", `Mengubah biaya ${payload.name}`);
-      return result.rows[0];
+    const date = String(payload.date || "");
+    const [year, month, day] = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split("-").map(Number) : [];
+    const parsedDate = year && month && day ? new Date(Date.UTC(year, month - 1, day)) : null;
+    if (typeof payload.category !== "string" || !payload.category.trim() || payload.category.trim().length > 60) {
+      throw new Error("Kategori biaya wajib dipilih");
     }
-    const result = await pool.query(`INSERT INTO "OperationalExpense" ("id","category","name","amount","date","description") VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [randomUUID(), payload.category, payload.name, Number(payload.amount), payload.date, payload.description || null]);
-    await logAudit("BIAYA", `Menambahkan biaya ${payload.name}`);
-    return result.rows[0];
+    if (typeof payload.name !== "string" || !payload.name.trim() || payload.name.trim().length > 100) {
+      throw new Error("Nama pengeluaran wajib diisi (maksimal 100 karakter)");
+    }
+    if (!parsedDate || parsedDate.getUTCFullYear() !== year || parsedDate.getUTCMonth() !== month - 1 || parsedDate.getUTCDate() !== day) {
+      throw new Error("Tanggal pengeluaran tidak valid");
+    }
+    if (!Number.isSafeInteger(Number(payload.amount)) || Number(payload.amount) <= 0) {
+      throw new Error("Nominal pengeluaran harus lebih dari Rp0");
+    }
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = payload.id
+        ? await client.query(`
+            UPDATE "OperationalExpense"
+            SET "category"=$1,"name"=$2,"amount"=$3,"date"=$4,"description"=$5
+            WHERE "id"=$6 RETURNING *
+          `, [payload.category.trim(), payload.name.trim(), Number(payload.amount), date, payload.description || null, payload.id])
+        : await client.query(`
+            INSERT INTO "OperationalExpense" ("id","category","name","amount","date","description")
+            VALUES ($1,$2,$3,$4,$5,$6) RETURNING *
+          `, [randomUUID(), payload.category.trim(), payload.name.trim(), Number(payload.amount), date, payload.description || null]);
+      if (!result.rowCount) throw new Error("Biaya tidak ditemukan");
+      const action = payload.id ? "Mengubah" : "Menambahkan";
+      await client.query(`
+        INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+        VALUES ($1,'BIAYA',$2,$3)
+      `, [randomUUID(), `${action} biaya ${payload.name.trim()} sebesar Rp${Number(payload.amount).toLocaleString("id-ID")}`, new Date()]);
+      await client.query("COMMIT");
+      return result.rows[0];
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
   if (type === "closings") {
-    const salesResult = await pool.query(`SELECT COALESCE(SUM("amount"),0) AS total FROM "Payment" WHERE "status"='DIBAYAR'`);
-    const expenseResult = await pool.query(`SELECT COALESCE(SUM("amount"),0) AS total FROM "OperationalExpense"`);
+    const startAt = `${payload.date}T00:00:00.000+07:00`;
+    const endAt = `${payload.date}T23:59:59.999+07:00`;
+    const salesResult = await pool.query(`
+      SELECT COALESCE(SUM(p."amount"),0) AS total
+      FROM "Order" o JOIN "Payment" p ON p."orderId"=o."id"
+      WHERE p."status"='DIBAYAR'
+        AND o."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz
+    `, [startAt, endAt]);
+    const expenseResult = await pool.query(`
+      SELECT COALESCE(SUM("amount"),0) AS total
+      FROM "OperationalExpense" WHERE "date"::date=$1::date
+    `, [payload.date]);
     const sales = Number(salesResult.rows[0].total);
     const expenses = Number(expenseResult.rows[0].total);
     const result = await pool.query(`INSERT INTO "DailyClosing" ("id","date","sales","expenses","net","note") VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [randomUUID(), payload.date, sales, expenses, sales - expenses, payload.note || null]);
@@ -360,7 +648,26 @@ export async function saveOperation(type, payload) {
 }
 
 export async function deleteOperation(type, id) {
-  const table = type === "inventory" ? "Ingredient" : type === "expenses" ? "OperationalExpense" : type === "users" ? "User" : null;
+  if (type === "expenses") {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(`DELETE FROM "OperationalExpense" WHERE "id"=$1 RETURNING "name","amount"`, [id]);
+      if (!result.rowCount) throw new Error("Data tidak ditemukan");
+      await client.query(`
+        INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+        VALUES ($1,'BIAYA',$2,$3)
+      `, [randomUUID(), `Menghapus biaya ${result.rows[0].name} sebesar Rp${Number(result.rows[0].amount).toLocaleString("id-ID")}`, new Date()]);
+      await client.query("COMMIT");
+      return { success: true };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  const table = type === "users" ? "User" : null;
   if (!table) throw new Error("Jenis data tidak dapat dihapus");
   const result = await pool.query(`DELETE FROM "${table}" WHERE "id"=$1 RETURNING "name","email"`, [id]);
   if (!result.rowCount) throw new Error("Data tidak ditemukan");

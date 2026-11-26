@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { deleteOperation, getOperations, saveOperation } from "@/lib/store";
 
@@ -6,10 +7,19 @@ function authorized(request) {
 }
 
 export async function GET(request) {
-  const session = await authorized(request);
-  if (!session || session.role !== "ADMIN") return Response.json({ error: "Akses ditolak" }, { status: 403 });
-  const type = new URL(request.url).searchParams.get("type");
-  return Response.json({ data: await getOperations(type) });
+  try {
+    const session = await authorized(request);
+    if (!session || session.role !== "ADMIN") {
+      return NextResponse.json({ error: "Akses ditolak" }, { status: 403 });
+    }
+    const type = new URL(request.url).searchParams.get("type");
+    return NextResponse.json({ data: await getOperations(type) });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error.message || "Data operasi gagal dimuat." },
+      { status: 500 },
+    );
+  }
 }
 
 export async function POST(request) {

@@ -3,12 +3,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, ShoppingBag, Plus, Minus, ChevronRight } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useCart } from "@/lib/cart-store";
+
+gsap.registerPlugin(ScrollTrigger);
 
 export default function Home() {
   const router = useRouter();
+  const reduceMotion = useReducedMotion();
   const [menus, setMenus] = useState([]);
-  const [activeCategory, setActiveCategory] = useState("Semua");
+  const [activeCategory, setActiveCategory] = useState(null);
+  const [menuError, setMenuError] = useState("");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useCart();
 
@@ -17,10 +24,52 @@ export default function Home() {
       try {
         const response = await fetch("/api/menus", { cache: "no-store" });
         const data = await response.json();
-        setMenus((data.menus || []).map((menu) => ({ ...menu, emoji: "🍽️" })));
-      } catch {}
+        if (!response.ok) throw new Error(data.error || "Menu gagal dimuat.");
+        const nextMenus = (data.menus || []).map((menu) => ({ ...menu, emoji: "🍽️" }));
+        const savedCategory = window.sessionStorage.getItem("sipenyet_customer_active_category");
+        const nextCategory = savedCategory === "Semua" || nextMenus.some((menu) => menu.category === savedCategory)
+          ? savedCategory || "Semua"
+          : "Semua";
+        setMenus(nextMenus);
+        setActiveCategory(nextCategory);
+        window.sessionStorage.setItem("sipenyet_customer_active_category", nextCategory);
+        setMenuError("");
+      } catch (error) {
+        setMenuError(error.message || "Menu gagal dimuat.");
+        setActiveCategory("Semua");
+      }
     }, 0);
     return () => window.clearTimeout(timer);
+  }, []);
+
+  function selectCategory(category) {
+    setActiveCategory(category);
+    window.sessionStorage.setItem("sipenyet_customer_active_category", category);
+  }
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const hero = document.querySelector(".menu-hero");
+    const heroArt = hero?.querySelector(".hero-art");
+    if (!heroArt) return;
+
+    const parallax = gsap.to(heroArt, {
+      y: -32,
+      rotation: 3,
+      ease: "none",
+      scrollTrigger: {
+        trigger: hero,
+        start: "top top",
+        end: "bottom top",
+        scrub: true,
+      },
+    });
+
+    return () => {
+      parallax.scrollTrigger?.kill();
+      parallax.kill();
+    };
   }, []);
 
   const categories = ["Semua", ...new Set(menus.map((menu) => menu.category))];
@@ -74,15 +123,31 @@ export default function Home() {
         <div className="search-box"><Search size={18} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari menu..." /></div>
       </div>
 
-      <nav className="category-tabs" aria-label="Kategori menu">
-        {categories.map((category) => (
-          <button key={category} className={activeCategory === category ? "active" : ""} onClick={() => setActiveCategory(category)}>{category}</button>
-        ))}
-      </nav>
+      {activeCategory === null ? (
+        <section className="menu-grid" role="status">Memuat menu...</section>
+      ) : (
+        <>
+          <nav className="category-tabs" aria-label="Kategori menu">
+            {categories.map((category) => (
+              <button key={category} className={activeCategory === category ? "active" : ""} onClick={() => selectCategory(category)}>{category}</button>
+            ))}
+          </nav>
 
-      <section className="menu-grid">
-        {filtered.map((menu) => (
-          <article className={`menu-card ${!menu.available ? "unavailable" : ""}`} key={menu.id}>
+          <section className="menu-grid">
+            {filtered.map((menu, index) => (
+          <motion.article
+            className={`menu-card ${!menu.available ? "unavailable" : ""}`}
+            key={menu.id}
+            layout
+            initial={reduceMotion ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: menu.available ? 1 : 0.72, y: 0 }}
+            whileHover={reduceMotion ? undefined : {
+              y: -5,
+              scale: 1.02,
+              boxShadow: "0 14px 30px rgba(70,48,40,.09)",
+            }}
+            transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.3), ease: "easeOut" }}
+          >
             <div className="menu-image">{menu.image ? <img src={menu.image} alt={menu.name} /> : <span>{menu.emoji}</span>}{!menu.available && <b>Habis</b>}</div>
             <div className="menu-info">
               <span className="menu-category">{menu.category}</span>
@@ -103,9 +168,12 @@ export default function Home() {
                 )}
               </div>
             </div>
-          </article>
-        ))}
-      </section>
+          </motion.article>
+            ))}
+          </section>
+        </>
+      )}
+      {menuError && <p role="alert">{menuError}</p>}
 
       {cartItems.length > 0 && (
         <button className="cart-bar" onClick={openCheckout}>
