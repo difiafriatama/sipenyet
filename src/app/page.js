@@ -148,7 +148,7 @@ export default function Home() {
             }}
             transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.3), ease: "easeOut" }}
           >
-            <div className="menu-image">{menu.image ? <img src={menu.image} alt={menu.name} /> : <span>{menu.emoji}</span>}{!menu.available && <b>Habis</b>}</div>
+            <div className="menu-image">{menu.image ? <img src={menu.image} alt={menu.name} loading="lazy" decoding="async" /> : <span>{menu.emoji}</span>}{!menu.available && <b>Habis</b>}</div>
             <div className="menu-info">
               <span className="menu-category">{menu.category}</span>
               <h2>{menu.name}</h2>

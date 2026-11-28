@@ -11,17 +11,39 @@ VALUES
   ('u-dapur', 'Staf Dapur', 'dapur@sipenyet.id', '$2b$12$GYx0Uj3dU9hh9gecw7S8CuW5lEtDXjyk2vxkvZyabIBKybZzKcxuK', 'DAPUR', true, CURRENT_TIMESTAMP)
 ON CONFLICT ("email") DO NOTHING;
 
-INSERT INTO "Menu" ("id", "name", "description", "price", "available", "categoryId")
+DELETE FROM "Menu" m
+WHERE m."id" IN ('menu-ayam-original', 'menu-1', 'menu-2', 'menu-3', 'menu-4', 'menu-5', 'menu-6', 'menu-7', 'menu-8')
+  AND NOT EXISTS (
+    SELECT 1 FROM "OrderItem" oi WHERE oi."menuId" = m."id"
+  );
+
+UPDATE "Menu"
+SET "available" = false
+WHERE "id" IN ('menu-ayam-original', 'menu-1', 'menu-2', 'menu-3', 'menu-4', 'menu-5', 'menu-6', 'menu-7', 'menu-8');
+
+INSERT INTO "Menu" ("id", "name", "description", "price", "image", "available", "categoryId")
 VALUES
-  ('menu-1', 'Ayam Penyet Original', 'Ayam goreng sambal, lalapan segar, dan nasi hangat', 22000, true, 'category-ayam'),
-  ('menu-2', 'Ayam Penyet Sambal Ijo', 'Ayam krispi dengan sambal ijo khas', 24000, true, 'category-ayam'),
-  ('menu-3', 'Ayam Bakar Madu', 'Ayam bakar madu dengan bumbu gurih', 26000, true, 'category-ayam'),
-  ('menu-4', 'Lele Penyet', 'Lele goreng dan sambal tradisional', 20000, true, 'category-ikan'),
-  ('menu-5', 'Nila Goreng', 'Nila segar digoreng renyah', 28000, true, 'category-ikan'),
-  ('menu-6', 'Tahu Tempe', 'Tahu dan tempe goreng hangat', 8000, true, 'category-pendamping'),
-  ('menu-7', 'Es Teh Manis', 'Teh manis dingin segar', 5000, true, 'category-minuman'),
-  ('menu-8', 'Es Jeruk', 'Jeruk segar disajikan dingin', 7000, true, 'category-minuman')
-ON CONFLICT ("id") DO NOTHING;
+  ('menu-ayam-penyet', 'Ayam Penyet', 'Ayam goreng dengan sambal, lalapan, dan nasi putih.', 12000, '/menus/ayam-penyet.webp', true, 'category-ayam'),
+  ('menu-ayam-kremes', 'Ayam Kremes', 'Ayam goreng renyah dengan kremesan, sambal, lalapan, dan nasi.', 12000, '/menus/ayam-kremes.webp', true, 'category-ayam'),
+  ('menu-ayam-geprek', 'Ayam Geprek', 'Ayam geprek dengan sambal, lalapan, dan nasi putih.', 12000, '/menus/ayam-geprek.webp', true, 'category-ayam'),
+  ('menu-lele-goreng', 'Lele Goreng', 'Lele goreng dengan sambal, lalapan, dan nasi putih.', 13000, '/menus/lele-goreng.webp', true, 'category-ikan'),
+  ('menu-nasi', 'Nasi', 'Nasi putih hangat.', 3000, '/menus/nasi.webp', true, 'category-pendamping'),
+  ('menu-tahu-tempe', 'Tahu dan Tempe', 'Tahu dan tempe goreng.', 1000, '/menus/tahu-dan-tempe.webp', true, 'category-pendamping'),
+  ('menu-es-kosong', 'Es Kosong', 'Air putih dingin dengan es batu.', 1000, '/menus/es-kosong.webp', true, 'category-minuman'),
+  ('menu-jeruk-peras', 'Jeruk Peras', 'Minuman jeruk peras segar, disajikan dingin.', 5000, '/menus/jeruk-peras.webp', true, 'category-minuman'),
+  ('menu-kopi-dingin', 'Kopi Dingin', 'Kopi dingin dengan es.', 7000, '/menus/kopi-dingin.webp', true, 'category-minuman'),
+  ('menu-kopi-panas', 'Kopi Panas', 'Kopi panas yang diseduh hangat.', 5000, '/menus/kopi-panas.webp', true, 'category-minuman'),
+  ('menu-susu-dingin', 'Susu Dingin', 'Susu dingin dengan es.', 7000, '/menus/susu-dingin.webp', true, 'category-minuman'),
+  ('menu-susu-panas', 'Susu Panas', 'Susu hangat.', 7000, '/menus/susu-panas.webp', true, 'category-minuman'),
+  ('menu-teh-dingin', 'Teh Dingin', 'Teh manis dingin dengan es.', 4000, '/menus/teh-dingin.webp', true, 'category-minuman'),
+  ('menu-teh-hangat', 'Teh Hangat', 'Teh manis hangat.', 4000, '/menus/teh-hangat.webp', true, 'category-minuman')
+ON CONFLICT ("id") DO UPDATE SET
+  "name" = EXCLUDED."name",
+  "description" = EXCLUDED."description",
+  "price" = EXCLUDED."price",
+  "image" = EXCLUDED."image",
+  "available" = EXCLUDED."available",
+  "categoryId" = EXCLUDED."categoryId";
 
 INSERT INTO "StoreSetting" ("id", "name", "address", "openTime", "closeTime", "qrUrl")
 VALUES ('store', 'Ayam Penyet Barokah Bude Yani', 'Jl. Raya Barokah', '08:00', '21:00', 'http://localhost:3000')

@@ -56,6 +56,16 @@
   object-fit: cover;
 }
 
+.menu-dialog-detail-photo {
+  height: min(48svh, 380px);
+}
+
+.menu-dialog-detail-photo img {
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+
 .menu-dialog-details {
   padding: 14px 2px 6px;
 }
@@ -466,6 +476,10 @@
 
   .menu-dialog-photo {
     height: 150px;
+  }
+
+  .menu-dialog-detail-photo {
+    height: min(42svh, 300px);
   }
 
   .admin-form-grid {

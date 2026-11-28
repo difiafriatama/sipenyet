@@ -636,10 +636,10 @@ export default function AdminPage() {
             <div className="menu-admin-grid">
               {menus.map((menu) => (
                 <article key={menu.id}>
-                  <div className="menu-image">
+                  <div className="menu-image menu-admin-photo">
                     {menu.image ? <img src={menu.image} alt={menu.name} /> : <span>{menu.emoji}</span>}
                   </div>
-                  <div>
+                  <div className="menu-admin-details">
                     <span>{menu.category} · {menu.available ? "Tersedia" : "Habis"}</span>
                     <h3>{menu.name}</h3>
                     <strong>Rp{menu.price.toLocaleString("id-ID")}</strong>
@@ -793,7 +793,7 @@ export default function AdminPage() {
             </header>
             {menuDialog.mode === "detail" ? (
               <>
-                <div className="menu-dialog-photo">
+                <div className="menu-dialog-photo menu-dialog-detail-photo">
                   {menuDialog.menu.image ? <img src={menuDialog.menu.image} alt={menuDialog.menu.name} /> : <span>{menuDialog.menu.emoji}</span>}
                 </div>
                 <div className="menu-dialog-details">

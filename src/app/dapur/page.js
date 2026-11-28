@@ -5,10 +5,16 @@ import { useRouter } from "next/navigation";
 import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell } from "lucide-react";
 import { authFetch, clearTabSession, getTabRole } from "@/lib/client-auth";
 
+function dayKey(date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(date));
+}
+
 export default function KitchenPage() {
   const router = useRouter();
   const [orders, setOrders] = useState([]);
   const [tab, setTab] = useState(null);
+  const [today, setToday] = useState(null);
+  const [recapMode, setRecapMode] = useState("HARIAN");
   const [voice, setVoice] = useState(true);
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
@@ -25,6 +31,7 @@ export default function KitchenPage() {
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
+      setToday(dayKey(Date.now()));
       const savedTab = window.sessionStorage.getItem("sipenyet_kitchen_active_tab");
       setTab(savedTab === "RIWAYAT" ? "RIWAYAT" : "ANTREAN");
     }, 0);
@@ -240,11 +247,31 @@ export default function KitchenPage() {
     recognition.start();
   }
 
+  const todayKey = today;
   const queue = orders.filter((order) => ["DITERIMA", "DIPROSES"].includes(order.status));
-  const history = orders.filter((order) => ["SELESAI", "DIBATALKAN"].includes(order.status));
+  const terminal = orders.filter((order) => ["SELESAI", "DIBATALKAN"].includes(order.status));
+  const history = todayKey ? terminal.filter((order) => dayKey(order.updatedAt) === todayKey) : [];
+  const historyByDay = new Map();
+  for (const order of terminal) {
+    const key = dayKey(order.updatedAt);
+    if (todayKey && key === todayKey) continue;
+    const entry = historyByDay.get(key) || { selesai: 0, dibatalkan: 0 };
+    entry[order.status === "SELESAI" ? "selesai" : "dibatalkan"] += 1;
+    historyByDay.set(key, entry);
+  }
+  const previousDays = [...historyByDay.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const thisMonth = todayKey ? todayKey.slice(0, 7) : null;
+  const historyByMonth = new Map();
+  for (const order of terminal) {
+    const key = dayKey(order.updatedAt).slice(0, 7);
+    const entry = historyByMonth.get(key) || { selesai: 0, dibatalkan: 0 };
+    entry[order.status === "SELESAI" ? "selesai" : "dibatalkan"] += 1;
+    historyByMonth.set(key, entry);
+  }
+  const previousMonths = [...historyByMonth.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   const received = orders.filter((order) => order.status === "DITERIMA").length;
   const processing = orders.filter((order) => order.status === "DIPROSES").length;
-  const completed = orders.filter((order) => order.status === "SELESAI").length;
+  const completed = todayKey ? orders.filter((order) => order.status === "SELESAI" && dayKey(order.updatedAt) === todayKey).length : 0;
   const visible = tab === "ANTREAN" ? queue : history;
 
 
@@ -258,7 +285,7 @@ export default function KitchenPage() {
         <div className="kitchen-stat-grid">
           <article><div className="stat-icon amber"><Bell size={21} /></div><div><span>Pesanan Baru</span><strong>{received}</strong></div></article>
           <article><div className="stat-icon red"><ChefHat size={21} /></div><div><span>Sedang Diproses</span><strong>{processing}</strong></div></article>
-          <article><div className="stat-icon green"><CheckCircle2 size={21} /></div><div><span>Selesai</span><strong>{completed}</strong></div></article>
+          <article><div className="stat-icon green"><CheckCircle2 size={21} /></div><div><span>Selesai Hari Ini</span><strong>{completed}</strong></div></article>
         </div>
         <div className="kitchen-toolbar">
           <nav><button className={tab === "ANTREAN" ? "active" : ""} disabled={!tab} onClick={() => selectTab("ANTREAN")}>Antrean Aktif <span>{queue.length}</span></button><button className={tab === "RIWAYAT" ? "active" : ""} disabled={!tab} onClick={() => selectTab("RIWAYAT")}>Riwayat <span>{history.length}</span></button></nav>
@@ -283,13 +310,62 @@ export default function KitchenPage() {
               </footer>
             </article>
             ))}
-            {!visible.length && <div className="kitchen-empty"><ChefHat size={40} /><h2>Tidak ada pesanan</h2><p>Pesanan baru akan muncul otomatis di sini.</p></div>}
+            {!visible.length && <div className="kitchen-empty"><ChefHat size={40} /><h2>Tidak ada pesanan</h2><p>{tab === "RIWAYAT" ? "Belum ada pesanan selesai hari ini." : "Pesanan baru akan muncul otomatis di sini."}</p></div>}
           </section>
         ) : (
           <section className="order-cards" role="status">
             <div className="kitchen-empty">Memuat daftar pesanan...</div>
           </section>
         )}
+        {tab === "RIWAYAT" && (() => {
+          const todayEntry = { selesai: completed, dibatalkan: history.filter((order) => order.status === "DIBATALKAN").length };
+          const monthEntry = historyByMonth.get(thisMonth) || todayEntry;
+          const rows = recapMode === "HARIAN"
+            ? [
+                { key: "today", label: "Hari ini", ...todayEntry, now: true },
+                ...previousDays.map(([key, entry]) => ({
+                  key,
+                  label: new Date(`${key}T00:00:00+07:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+                  ...entry,
+                })),
+              ]
+            : [
+                { key: "month", label: "Bulan ini", ...monthEntry, now: true },
+                ...previousMonths.filter(([key]) => key !== thisMonth).map(([key, entry]) => ({
+                  key,
+                  label: new Date(`${key}-01T00:00:00+07:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+                  ...entry,
+                })),
+              ];
+          const totalSelesai = rows.reduce((sum, row) => sum + row.selesai, 0);
+          const totalBatal = rows.reduce((sum, row) => sum + row.dibatalkan, 0);
+          return (
+            <section className="table-card kitchen-recap">
+              <div className="table-toolbar">
+                <div><h2>{recapMode === "HARIAN" ? "Rekap Harian" : "Rekap Bulanan"}</h2><p>Dihitung dari pesanan selesai dan dibatalkan, zona waktu Asia/Jakarta.</p></div>
+                <nav className="kitchen-recap-nav">
+                  <button className={recapMode === "HARIAN" ? "active" : ""} onClick={() => setRecapMode("HARIAN")}>Harian</button>
+                  <button className={recapMode === "BULANAN" ? "active" : ""} onClick={() => setRecapMode("BULANAN")}>Bulanan</button>
+                </nav>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>{recapMode === "HARIAN" ? "Tanggal" : "Bulan"}</th><th className="num">Selesai</th><th className="num">Dibatalkan</th></tr></thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <tr key={row.key} className={row.now ? "is-current" : ""}>
+                        <td>{row.now ? <strong>{row.label}</strong> : row.label}</td>
+                        <td className="num">{row.selesai}</td>
+                        <td className="num">{row.dibatalkan}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr><td>Total {recapMode === "HARIAN" ? "hari tercatat" : "bulan tercatat"}</td><td className="num">{totalSelesai}</td><td className="num">{totalBatal}</td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+          );
+        })()}
       </div>
     </main>
   );
