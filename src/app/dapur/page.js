@@ -45,8 +45,16 @@ export default function KitchenPage() {
 
   async function load() {
     const response = await authFetch("/api/orders", { cache: "no-store" });
+    if (response.status === 401 || response.status === 403) {
+      clearTabSession();
+      router.replace("/login");
+      return;
+    }
     const data = await response.json();
-    const nextOrders = data.orders || [];
+    // Pesanan QRIS baru tampil di dapur setelah pembayaran lunas.
+    const nextOrders = (data.orders || []).filter(
+      (order) => order.payment?.method !== "QRIS" || order.payment?.status === "DIBAYAR",
+    );
     setOrders(nextOrders);
 
     if (knownOrderIdsRef.current === null) {

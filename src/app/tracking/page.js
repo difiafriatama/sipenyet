@@ -25,7 +25,7 @@ export default function TrackingPage() {
           <label>Nomor Pesanan<input value={number} onChange={(event) => setNumber(event.target.value)} placeholder="SP-..." required /></label>
           <label>Token Pelacakan<input value={token} onChange={(event) => setToken(event.target.value)} placeholder="Kode unik dari informasi pesanan" required /></label>
           <button className="primary-button"><Search size={18} /> Lacak Pesanan</button>
-          <button type="button" className="primary-button" style={{ background: "white", color: "#241c1a", border: "1px solid #ece5df", marginTop: 8 }} onClick={() => router.push("/")}><ArrowLeft size={18} /> Kembali ke Menu</button>
+          <button type="button" className="primary-button" style={{ background: "white", color: "#241c1a", border: "1px solid #ece5df", marginTop: 8 }} onClick={() => router.push("/customers")}><ArrowLeft size={18} /> Kembali ke Menu</button>
         </form>
       </section>
     </main>

@@ -265,3 +265,17 @@ button { cursor:pointer; }
   .finance-report .table-wrap { overflow:visible; }
   .finance-report table { min-width:0; }
 }
+
+.qris-payment-card { width:min(400px,100%);background:white;border-radius:18px;padding:26px 22px;box-shadow:0 20px 60px rgba(31,23,20,.25);text-align:center; }
+.qris-payment-card .qris-brand { display:flex;align-items:center;justify-content:center;gap:8px;font-weight:800;letter-spacing:2px;color:var(--red);font-size:13px; }
+.qris-payment-card h2 { font-size:18px;margin:8px 0 2px; }
+.qris-payment-card .qris-sub { color:var(--muted);font-size:12px;margin:0; }
+.qris-qr-box { margin:16px auto;background:white;border:1px solid var(--line);border-radius:14px;padding:12px;width:max-content; }
+.qris-payment-card .qris-amount { font-size:24px;color:var(--red);font-weight:800;margin:6px 0 2px; }
+.qris-payment-card .qris-meta { color:var(--muted);font-size:11px;margin:4px 0; }
+.qris-payment-card .qris-status { margin-top:14px;border-radius:10px;padding:10px;font-size:12px;font-weight:700;background:#fff5df;color:#a86c19; }
+.qris-payment-card .qris-status.paid { background:#eaf7f1;color:var(--green); }
+.qris-payment-card .qris-status.expired { background:#fff1ef;color:#c82f28; }
+.qris-payment-card .qris-close { margin-top:14px;width:100%;height:42px;border:1px solid var(--line);border-radius:10px;background:white;color:var(--ink);font-weight:700; }
+.qris-fallback { display:block;width:100%;height:42px;line-height:42px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-weight:700;text-decoration:none;margin-bottom:6px; }
+

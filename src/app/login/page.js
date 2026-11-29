@@ -47,7 +47,7 @@ export default function LoginPage() {
           <label>Password<div className="password-input"><input name="password" type={showPassword ? "text" : "password"} placeholder="Masukkan password" required /><button type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div></label>
           {error && <p className="form-error">{error}</p>}
           <button className="primary-button" disabled={loading}>{loading ? "Memproses..." : "Masuk"}</button>
-          <button type="button" className="customer-link" onClick={() => router.push("/")}>Halaman Pemesanan Pelanggan</button>
+          <button type="button" className="customer-link" onClick={() => router.push("/customers")}>Halaman Pemesanan Pelanggan</button>
         </form>
       </section>
     </main>

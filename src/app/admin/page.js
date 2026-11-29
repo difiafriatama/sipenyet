@@ -115,6 +115,11 @@ export default function AdminPage() {
       safeJson(menuRes),
       safeJson(operationRes),
     ]);
+    if ([orderRes, menuRes, operationRes].some((res) => res.status === 401 || res.status === 403)) {
+      clearTabSession();
+      router.replace("/login");
+      return;
+    }
     if (!orderRes.ok || !menuRes.ok || !operationRes.ok) {
       throw new Error(orderData.error || menuData.error || operationData.error || "Data admin gagal diperbarui.");
     }
@@ -583,7 +588,7 @@ export default function AdminPage() {
       <section className="dashboard-main">
         <header className="dashboard-header">
           <div><span>Selamat datang kembali</span><h1>{active || "Memuat..."}</h1></div>
-          <div className="header-actions"><button aria-label={`Notifikasi (${alertCount})`} onClick={() => setNotificationDialog(true)}><Bell size={19} />{alertCount > 0 && <b />}</button><div className="avatar">AW</div></div>
+          <div className="header-actions"><button aria-label={`Notifikasi (${alertCount})`} onClick={() => setNotificationDialog(true)}><Bell size={19} />{alertCount > 0 && <b />}</button></div>
         </header>
         {!active && <section className="table-card" role="status">Memuat halaman...</section>}
         {notice && <div className="admin-notice">{notice}<button onClick={() => setNotice("")}>×</button></div>}

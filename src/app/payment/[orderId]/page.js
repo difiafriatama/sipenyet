@@ -2,7 +2,6 @@
 
 import { Suspense, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { QRCodeSVG } from "qrcode.react";
 import { ArrowLeft, CreditCard } from "lucide-react";
 
 function PaymentContent() {
@@ -39,9 +38,14 @@ function PaymentContent() {
         <h2>{order.number}</h2>
         {order.payment.method === "QRIS" ? (
           <div className="qris-panel">
-            <QRCodeSVG value={order.payment.qrContent || `sipenyet://qris/${order.number}`} size={180} />
-            <div><strong>Pembayaran QRIS</strong><p>Status: {order.payment.status.replaceAll("_", " ")}</p><small>QR ini menunggu verifikasi webhook payment gateway.</small></div>
-            {order.payment.status === "MENUNGGU" && (
+            <div>
+              <strong>Pembayaran QRIS</strong>
+              <p>Status: {order.payment.status.replaceAll("_", " ")}</p>
+            </div>
+            {order.payment.status === "MENUNGGU" && order.payment.paymentUrl && (
+              <a className="qris-fallback" style={{ maxWidth: 240 }} href={order.payment.paymentUrl} target="_blank" rel="noopener noreferrer">Buka Halaman Pembayaran DOKU</a>
+            )}
+            {order.payment.status === "MENUNGGU" && !order.payment.paymentUrl && (
               <div className="beta-actions">
                 <button type="button" onClick={() => simulatePayment("paid")}>Simulasi Dibayar</button>
                 <button type="button" onClick={() => simulatePayment("failed")}>Simulasi Gagal</button>

@@ -3,7 +3,6 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, Clock3, ChefHat, CreditCard, Utensils } from "lucide-react";
-import { QRCodeSVG } from "qrcode.react";
 
 function OrderStatusContent() {
   const { number } = useParams();
@@ -49,7 +48,7 @@ function OrderStatusContent() {
 
   return (
     <main className="status-page">
-      <header className="simple-header"><button onClick={() => router.push("/")}><ArrowLeft size={20} /></button><h1>Status Pesanan</h1><span /></header>
+      <header className="simple-header"><button onClick={() => router.push("/customers")}><ArrowLeft size={20} /></button><h1>Status Pesanan</h1><span /></header>
       <div className="status-card">
         <div className={`status-icon ${order.status.toLowerCase()}`}>{order.status === "SELESAI" ? <Check /> : order.status === "DIPROSES" ? <ChefHat /> : <Clock3 />}</div>
         <span className="order-number">Pesanan #{order.number}</span>
@@ -74,12 +73,18 @@ function OrderStatusContent() {
 
         {order.payment.method === "QRIS" && order.payment.status === "MENUNGGU" && (
           <div className="qris-panel">
-            <QRCodeSVG value={order.payment.qrContent || `sipenyet://qris/${order.number}`} size={150} />
-            <div><strong>Menunggu pembayaran QRIS</strong><p>Batas waktu: 15 menit</p><small>QR dinamis khusus pesanan ini</small></div>
-            <div className="beta-actions">
-              <button type="button" onClick={() => simulatePayment("paid")}>Simulasi Dibayar</button>
-              <button type="button" onClick={() => simulatePayment("failed")}>Simulasi Gagal</button>
+            <div>
+              <strong>Menunggu pembayaran</strong>
+              <p>Status diperbarui otomatis setelah DOKU mengonfirmasi pembayaran.</p>
             </div>
+            {order.payment.paymentUrl ? (
+              <a className="qris-fallback" style={{ maxWidth: 240 }} href={order.payment.paymentUrl} target="_blank" rel="noopener noreferrer">Buka Halaman Pembayaran DOKU</a>
+            ) : (
+              <div className="beta-actions">
+                <button type="button" onClick={() => simulatePayment("paid")}>Simulasi Dibayar</button>
+                <button type="button" onClick={() => simulatePayment("failed")}>Simulasi Gagal</button>
+              </div>
+            )}
           </div>
         )}
 

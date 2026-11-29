@@ -1,7 +1,6 @@
 import { pool } from "@/lib/db";
 import { randomUUID } from "crypto";
 import bcrypt from "bcryptjs";
-import { createDynamicQrisTransaction } from "@/lib/payment-gateway";
 import { consumeInventoryForOrder, restoreInventoryForCancelledOrder } from "@/lib/inventory";
 
 export async function getMenus() {
@@ -66,6 +65,7 @@ export async function getOrders() {
       transactionStatus: order.transactionStatus,
       expiresAt: order.expiresAt,
       qrContent: order.payload?.qr_string || order.payload?.qrContent || order.payload?.qr_code || order.payload?.qrCode || order.payload?.data?.qr_string || order.payload?.data?.qrCode || null,
+      paymentUrl: order.payload?.response?.payment?.url || order.payload?.payment?.url || null,
     },
   }));
 }
@@ -129,14 +129,6 @@ export async function createOrder(payload) {
       INSERT INTO "Payment" ("id","orderId","method","amount","status")
       VALUES ($1,$2,$3,$4,$5)
     `, [paymentId, orderId, payload.paymentMethod, amount, paymentStatus]);
-    if (payload.paymentMethod === "QRIS") {
-      const expiresAt = new Date(Date.now() + 15 * 60000);
-      const gatewayTransaction = await createDynamicQrisTransaction({ amount, orderNumber: number, expiresAt });
-      await client.query(`
-        INSERT INTO "PaymentTransaction" ("id","paymentId","gatewayId","status","payload","expiresAt","createdAt","updatedAt")
-        VALUES ($1,$2,$3,'MENUNGGU',$4,$5,$6,$6)
-      `, [randomUUID(), paymentId, gatewayTransaction.gatewayId, gatewayTransaction.payload, gatewayTransaction.expiresAt, now]);
-    }
     await client.query(`
       INSERT INTO "OrderStatusHistory" ("id","orderId","status","note","createdAt")
       VALUES ($1,$2,'DITERIMA','Pesanan berhasil dibuat',$3)
