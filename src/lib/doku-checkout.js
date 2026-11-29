@@ -37,50 +37,63 @@ function getPaymentMethods() {
 
 export async function createCheckoutPayment({ orderNumber, trackingToken, amount }) {
   const config = getConfig();
-  const requestId = randomUUID();
-  const requestTimestamp = utcTimestamp();
   const callbackBase = (process.env.APP_BASE_URL || "http://localhost:3000").replace(/\/+$/, "");
   const invoiceNumber = String(orderNumber);
-  const methods = getPaymentMethods();
-  const body = {
-    order: {
-      amount: Math.round(Number(amount)),
-      invoice_number: invoiceNumber,
-      currency: "IDR",
-      callback_url: `${callbackBase}/pesanan/${encodeURIComponent(orderNumber)}?token=${encodeURIComponent(trackingToken || "")}`,
-      auto_redirect: true,
-    },
-    payment: {
-      payment_due_date: 60,
-      ...(methods.length ? { payment_method_types: methods } : {}),
-    },
-  };
-  const rawBody = JSON.stringify(body);
-  const signature = checkoutSignature({ ...config, requestId, requestTimestamp, rawBody });
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
-  let response;
-  let data;
-  try {
-    response = await fetch(`${config.baseUrl}${CHECKOUT_PATH}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Client-Id": config.clientId,
-        "Request-Id": requestId,
-        "Request-Timestamp": requestTimestamp,
-        "Signature": signature,
+  async function send(methods) {
+    const requestId = randomUUID();
+    const requestTimestamp = utcTimestamp();
+    const body = {
+      order: {
+        amount: Math.round(Number(amount)),
+        invoice_number: invoiceNumber,
+        currency: "IDR",
+        callback_url: `${callbackBase}/pesanan/${encodeURIComponent(orderNumber)}?token=${encodeURIComponent(trackingToken || "")}`,
+        auto_redirect: true,
       },
-      body: rawBody,
-      signal: controller.signal,
-    });
-    data = await response.json().catch(() => null);
-  } finally {
-    clearTimeout(timeout);
+      payment: {
+        payment_due_date: 60,
+        ...(methods.length ? { payment_method_types: methods } : {}),
+      },
+    };
+    const rawBody = JSON.stringify(body);
+    const signature = checkoutSignature({ ...config, requestId, requestTimestamp, rawBody });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    let response;
+    let data;
+    try {
+      response = await fetch(`${config.baseUrl}${CHECKOUT_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Client-Id": config.clientId,
+          "Request-Id": requestId,
+          "Request-Timestamp": requestTimestamp,
+          "Signature": signature,
+        },
+        body: rawBody,
+        signal: controller.signal,
+      });
+      data = await response.json().catch(() => null);
+    } finally {
+      clearTimeout(timeout);
+    }
+    return { response, data };
   }
 
-  const paymentUrl = data?.response?.payment?.url || data?.payment?.url || null;
+  const methods = getPaymentMethods();
+  let { response, data } = await send(methods);
+  let paymentUrl = data?.response?.payment?.url || data?.payment?.url || null;
+
+  // Jika channel yang difilter inactive (mis. QRIS), ulangi tanpa filter agar halaman DOKU tetap tampil.
+  const channelInactive = JSON.stringify(data || {}).toUpperCase().includes("PAYMENT CHANNEL IS INACTIVE");
+  if ((!response.ok || !paymentUrl) && methods.length && channelInactive) {
+    console.warn("[DOKU][checkout] channel inactive, ulangi tanpa filter:", methods.join(","));
+    ({ response, data } = await send([]));
+    paymentUrl = data?.response?.payment?.url || data?.payment?.url || null;
+  }
+
   if (!response.ok || !paymentUrl) {
     console.error("[DOKU][checkout] gagal:", response?.status, JSON.stringify(data));
     const rawMessage = Array.isArray(data?.message) ? data.message.join(", ") : data?.message || data?.error?.message;
