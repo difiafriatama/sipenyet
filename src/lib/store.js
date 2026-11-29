@@ -112,10 +112,10 @@ export async function createOrder(payload) {
     const number = `SP-${String(Date.now()).slice(-4)}`;
     const trackingToken = randomUUID();
     const now = new Date();
-    await client.query(`
-      INSERT INTO "Order" ("id","number","serviceType","tableNumber","note","status","trackingToken","createdAt","updatedAt")
-      VALUES ($1,$2,$3,$4,$5,'DITERIMA',$6,$7,$7)
-    `, [orderId, number, payload.serviceType, payload.serviceType === "DINE_IN" ? String(payload.tableNumber).trim() : null, String(payload.note || "").trim(), trackingToken, now]);
+   await client.query(`
+  INSERT INTO "Order" ("id","number","serviceType","tableNumber","note","status","trackingToken","createdAt","updatedAt")
+  VALUES ($1,$2,$3,$4,$5,'DITERIMA',$6,$7,$8)
+`, [orderId, number, payload.serviceType, payload.serviceType === "DINE_IN" ? String(payload.tableNumber).trim() : null, String(payload.note || "").trim(), trackingToken, now, now]);
     for (const item of items) {
       await client.query(`
         INSERT INTO "OrderItem" ("id","orderId","menuId","name","quantity","unitPrice")
