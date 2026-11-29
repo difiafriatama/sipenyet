@@ -31,7 +31,7 @@ function utcTimestamp(date = new Date()) {
 
 function getPaymentMethods() {
   const raw = process.env.DOKU_CHECKOUT_METHODS;
-  if (raw === undefined) return ["QRIS"];
+  if (!raw || raw === "ALL") return [];
   return raw.split(",").map((item) => item.trim()).filter(Boolean);
 }
 
