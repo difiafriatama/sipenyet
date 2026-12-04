@@ -152,7 +152,18 @@ export default function CheckoutPage() {
             <div className="section-heading"><span>2</span><h2>Pesanan Anda</h2></div>
             {items.length ? items.map((item) => (
               <div className="checkout-item" key={item.id}>
-                <div className="item-emoji">{item.emoji}</div>
+                <div className="item-emoji">
+                  <span aria-hidden="true">{item.emoji || "🍽️"}</span>
+                  {item.image && (
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(event) => { event.currentTarget.hidden = true; }}
+                    />
+                  )}
+                </div>
                 <div className="item-detail"><strong>{item.name}</strong><small>Rp{item.price.toLocaleString("id-ID")}</small></div>
                 <div className="quantity-control">
                   <button onClick={() => updateQuantity(item.id, -1)}>{item.quantity === 1 ? <Trash2 size={14} /> : <Minus size={14} />}</button>
