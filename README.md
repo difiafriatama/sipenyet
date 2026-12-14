@@ -10,11 +10,6 @@ cp .env.example .env
 npm run dev
 ```
 
-## Akun Demo
-
-- Admin: `admin@sipenyet.id` / `admin123`
-- Dapur: `dapur@sipenyet.id` / `dapur123`
-
 ## Halaman
 
 - Pelanggan: `/`
