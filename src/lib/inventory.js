@@ -56,7 +56,7 @@ export async function getInventoryDashboard(date) {
     FROM "Ingredient"
     ORDER BY "name"
   `);
-  const menuResult = await pool.query(`SELECT "id","name" FROM "Menu" ORDER BY "name"`);
+  const menuResult = await pool.query(`SELECT "id","name","available" FROM "Menu" ORDER BY "name"`);
   const recipeResult = await pool.query(`
     SELECT mi."menuId",mi."ingredientId",mi."quantity",i."name" AS "ingredientName",i."unit"
     FROM "MenuIngredient" mi
@@ -81,8 +81,8 @@ export async function getInventoryDashboard(date) {
   const summaryResult = await pool.query(`
     WITH bounds AS (
       SELECT
-        ($1::date::timestamp - INTERVAL '7 hours') AS "startAt",
-        ((($1::date + 1)::timestamp) - INTERVAL '7 hours') AS "endAt"
+        $1::date::timestamp AS "startAt",
+        ($1::date + 1)::timestamp AS "endAt"
     ),
     opening AS (
       SELECT
@@ -130,8 +130,8 @@ export async function getInventoryDashboard(date) {
     FROM "InventoryTransaction" it
     JOIN "Ingredient" i ON i."id"=it."ingredientId"
     LEFT JOIN "Order" o ON o."id"=it."orderId"
-    WHERE it."createdAt" >= ($1::date::timestamp - INTERVAL '7 hours')
-      AND it."createdAt" < ((($1::date + 1)::timestamp) - INTERVAL '7 hours')
+    WHERE it."createdAt" >= $1::date::timestamp
+      AND it."createdAt" < ($1::date + 1)::timestamp
     ORDER BY it."createdAt" DESC,it."id" DESC
     LIMIT 500
   `, [date]);
@@ -164,7 +164,7 @@ export async function getInventoryDashboard(date) {
       minimum: Number(ingredient.minimum),
     })),
     menus,
-    menusWithoutRecipe: menus.filter((menu) => !menu.recipe.length),
+    menusWithoutRecipe: menus.filter((menu) => menu.available && !menu.recipe.length),
     summary: ingredientsResult.rows.map((ingredient) => ({
       ingredientId: ingredient.id,
       name: ingredient.name,

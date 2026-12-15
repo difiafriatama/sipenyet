@@ -4,6 +4,7 @@ import {
   canCancelCashOrder,
   canConfirmCashPayment,
   filterOrders,
+  getCancellationReasonError,
   getKitchenDisplayStatus,
   getOrderFilterCounts,
   getOwnerApprovalStatus,
@@ -38,6 +39,15 @@ test("approval and kitchen labels follow payment and order statuses", () => {
   assert.equal(getKitchenDisplayStatus(cashWaiting), "Menunggu Owner");
   assert.equal(getKitchenDisplayStatus(qrisWaiting), "Menunggu Pembayaran");
   assert.equal(getKitchenDisplayStatus({ ...cashWaiting, payment: { method: "Tunai", status: "DIBAYAR" } }), "ANTREAN");
+});
+
+test("cancellation reasons are trimmed and limited to 3 through 500 characters", () => {
+  assert.equal(getCancellationReasonError("  "), "Alasan pembatalan minimal 3 karakter.");
+  assert.equal(getCancellationReasonError("ab"), "Alasan pembatalan minimal 3 karakter.");
+  assert.equal(getCancellationReasonError("Pelanggan salah pesan"), "");
+  assert.equal(getCancellationReasonError("x".repeat(500)), "");
+  assert.equal(getCancellationReasonError("x".repeat(501)), "Alasan pembatalan maksimal 500 karakter.");
+  assert.equal(getCancellationReasonError(null), "Alasan pembatalan minimal 3 karakter.");
 });
 
 test("status filters count, search, and group order rows", () => {

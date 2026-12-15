@@ -52,7 +52,7 @@ export async function createCheckoutPayment({ orderNumber, trackingToken, amount
         auto_redirect: true,
       },
       payment: {
-        payment_due_date: 60,
+        payment_due_date: 15,
         ...(methods.length ? { payment_method_types: methods } : {}),
       },
     };
@@ -107,7 +107,7 @@ export async function createCheckoutPayment({ orderNumber, trackingToken, amount
     invoiceNumber,
     referenceNo: data?.response?.order?.invoice_number || invoiceNumber,
     payload: data,
-    expiresAt: new Date(Date.now() + 60 * 60000),
+    expiresAt: new Date(Date.now() + 15 * 60000),
   };
 }
 

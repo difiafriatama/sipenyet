@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Minus, Plus, Trash2, Banknote, QrCode, CheckCircle2, Info } from "lucide-react";
+import { ArrowLeft, Minus, Plus, Trash2, Banknote, QrCode, CheckCircle2, Info, Clock3, CircleX, X } from "lucide-react";
 import { useCart } from "@/lib/cart-store";
 
 export default function CheckoutPage() {
@@ -40,6 +40,7 @@ export default function CheckoutPage() {
     }
     pendingOrderRef.current = null;
     idempotencyKeyRef.current = null;
+    setPayment("QRIS");
     setQris(null);
   }
 
@@ -152,6 +153,8 @@ export default function CheckoutPage() {
     }
   }
 
+  const isTerminalQris = ["FAILED", "EXPIRED", "REFUNDED"].includes(qris?.status);
+
   return (
     <main className="checkout-shell">
       <header className="simple-header"><button onClick={returnToMenu}><ArrowLeft size={20} /></button><h1>Checkout</h1><span /></header>
@@ -226,9 +229,12 @@ export default function CheckoutPage() {
 
       {qris && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
-          <div className="qris-payment-card">
-            <div className="qris-brand"><QrCode size={20} /> QRIS</div>
-            <h2>{qris.status === "PAID" ? "Pembayaran Berhasil" : qris.status === "ERROR" || qris.status === "FAILED" ? "Pembayaran Gagal" : qris.status === "EXPIRED" ? "QRIS Kedaluwarsa" : qris.status === "REFUNDED" ? "Pembayaran Dikembalikan" : qris.paymentUrl ? "Pembayaran QRIS DOKU" : "Scan QRIS untuk Membayar"}</h2>
+          <div className={`qris-payment-card${isTerminalQris ? " terminal" : ""}`}>
+            <div className="qris-card-heading">
+              <div className="qris-brand"><QrCode size={16} /> QRIS</div>
+              <button className="qris-dismiss" type="button" aria-label="Tutup" onClick={() => setQris(null)}><X size={16} /></button>
+            </div>
+            <h2 className={isTerminalQris ? "qris-terminal-title" : ""}>{qris.status === "PAID" ? "Pembayaran Berhasil" : qris.status === "ERROR" || qris.status === "FAILED" ? "Pembayaran Gagal" : qris.status === "EXPIRED" ? "QRIS Kedaluwarsa" : qris.status === "REFUNDED" ? "Pembayaran Dikembalikan" : qris.paymentUrl ? "Pembayaran QRIS DOKU" : "Scan QRIS untuk Membayar"}</h2>
             <p className="qris-sub">Pesanan #{qris.number}{qris.table ? ` · Meja ${qris.table}` : ""}</p>
 
             {qris.status === "PENDING" && (
@@ -244,6 +250,11 @@ export default function CheckoutPage() {
                       ? "QR uji coba (bukan DOKU), tidak bisa discan vendor"
                       : "Scan dengan aplikasi bank atau e-wallet apa pun"}
                 </p>
+                {qris.expiresAt && (
+                  <p className="qris-expiry">
+                    Batas pembayaran {new Date(qris.expiresAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })} WIB
+                  </p>
+                )}
                 {qris.mode === "BETA" && (
                   <div className="beta-actions" style={{ justifyContent: "center" }}>
                     <button type="button" onClick={simulateQrisPaid}>Simulasi Dibayar</button>
@@ -264,20 +275,31 @@ export default function CheckoutPage() {
             {qris.status === "PAID" && (
               <div className="qris-status paid">Pembayaran diterima. Terima kasih!</div>
             )}
-            {(qris.status === "FAILED" || qris.status === "EXPIRED") && (
-              <div className="qris-status expired">{qris.status === "EXPIRED" ? "Waktu pembayaran telah habis. Pesanan dibatalkan dan stok dikembalikan." : "Pembayaran gagal. Pesanan dibatalkan dan stok dikembalikan."}</div>
-            )}
-            {qris.status === "REFUNDED" && (
-              <div className="qris-status expired">Pembayaran telah dikembalikan. Buat pesanan baru bila masih ingin memesan.</div>
+            {isTerminalQris && (
+              <>
+                <div className="qris-outcome-icon">
+                  {qris.status === "EXPIRED" ? <Clock3 size={28} /> : <CircleX size={28} />}
+                </div>
+                <div className="qris-alert" role="alert">
+                  {qris.status === "EXPIRED"
+                    ? "Waktu pembayaran telah habis. Pesanan dibatalkan dan stok dikembalikan."
+                    : qris.status === "REFUNDED"
+                      ? "Pembayaran telah dikembalikan. Buat pesanan baru bila masih ingin memesan."
+                      : "Pembayaran gagal. Pesanan dibatalkan dan stok dikembalikan."}
+                </div>
+                <button className="qris-retry" onClick={reorderAfterPaymentFailure}>Coba Lagi</button>
+                <button className="qris-close" onClick={() => setQris(null)}>Tutup</button>
+              </>
             )}
 
-            <button className="qris-close" onClick={() => {
-              if (qris.status === "PAID") router.push(`/pesanan/${qris.number}?token=${encodeURIComponent(qris.token)}`);
-              else if (["FAILED", "EXPIRED", "REFUNDED"].includes(qris.status)) reorderAfterPaymentFailure();
-              else setQris(null);
-            }}>
-              {qris.status === "PAID" ? "Lihat Pesanan" : ["FAILED", "EXPIRED", "REFUNDED"].includes(qris.status) ? "Pesan Lagi" : "Tutup"}
-            </button>
+            {!isTerminalQris && (
+              <button className="qris-close" onClick={() => {
+                if (qris.status === "PAID") router.push(`/pesanan/${qris.number}?token=${encodeURIComponent(qris.token)}`);
+                else setQris(null);
+              }}>
+                {qris.status === "PAID" ? "Lihat Status Pesanan" : "Tutup"}
+              </button>
+            )}
           </div>
         </div>
       )}

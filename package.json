@@ -10,7 +10,8 @@
     "test": "node --test",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:seed": "prisma db seed"
+    "prisma:seed": "prisma db seed",
+    "prisma:seed:inventory": "node -r dotenv/config prisma/seed.js --inventory-only"
   },
   "dependencies": {
     "@prisma/client": "^7.10.1",

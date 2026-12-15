@@ -739,7 +739,7 @@
   to { transform: rotate(360deg); }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .owner-kpi-grid {
     gap: 8px;
   }
@@ -995,5 +995,21 @@
 
   .owner-alert-item:hover {
     transform: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .owner-link-button {
+    min-height: 44px;
+  }
+
+  .owner-icon-link,
+  .owner-closing-summary > button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .owner-closing-summary {
+    grid-template-columns: 26px minmax(0, 1fr) 44px;
   }
 }

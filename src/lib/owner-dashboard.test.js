@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getJakartaDateKey, getOwnerDashboardSummary } from "./owner-dashboard.js";
+import { getJakartaDateKey, getMillisecondsUntilJakartaMidnight, getOwnerDashboardSummary } from "./owner-dashboard.js";
 
 test("owner dashboard aggregates paid sales by Jakarta date and current month", () => {
   const summary = getOwnerDashboardSummary({
@@ -71,6 +71,8 @@ test("owner dashboard aggregates paid sales by Jakarta date and current month", 
 
 test("owner dashboard uses Jakarta calendar dates and zero-safe totals", () => {
   assert.equal(getJakartaDateKey("2026-12-11T17:00:00.000Z"), "2026-12-12");
+  assert.equal(getMillisecondsUntilJakartaMidnight(new Date("2026-12-14T16:59:59.500Z")), 500);
+  assert.equal(getMillisecondsUntilJakartaMidnight(new Date("2026-12-14T17:00:00.000Z")), 86400000);
   const summary = getOwnerDashboardSummary({ today: "2026-12-12" });
   assert.equal(summary.todaySales, 0);
   assert.equal(summary.margin, 0);

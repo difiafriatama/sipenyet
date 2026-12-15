@@ -115,6 +115,15 @@ function OrderStatusContent() {
           <div className="status-total"><span>Total</span><strong>Rp{total.toLocaleString("id-ID")}</strong></div>
         </div>
         {order.note && <div className="order-note"><span>Catatan</span><p>{order.note}</p></div>}
+        {order.payment.status === "DIBAYAR" && (
+          <button
+            className="receipt-link"
+            type="button"
+            onClick={() => router.push(`/struk/${order.number}?token=${encodeURIComponent(token || "")}`)}
+          >
+            Lihat Struk Digital
+          </button>
+        )}
       </div>
     </main>
   );

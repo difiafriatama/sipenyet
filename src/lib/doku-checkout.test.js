@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
 import test from "node:test";
-import { checkoutSignature, verifyCheckoutSignature } from "./doku-checkout.js";
+import { checkoutSignature, createCheckoutPayment, verifyCheckoutSignature } from "./doku-checkout.js";
 
 test("checkoutSignature matches manual HMACSHA256 formula", () => {
   const rawBody = JSON.stringify({ order: { amount: 15000 } });
@@ -50,4 +50,36 @@ test("verifyCheckoutSignature accepts a valid notification and rejects a forged 
   });
   assert.equal(verifyCheckoutSignature(makeRequest(signature), rawBody), true);
   assert.equal(verifyCheckoutSignature(makeRequest("HMACSHA256=forged"), rawBody), false);
+});
+
+test("DOKU checkout requests a 15-minute payment window", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalEnv = Object.fromEntries(
+    ["DOKU_BASE_URL", "DOKU_CLIENT_ID", "DOKU_SECRET_KEY"].map((key) => [key, process.env[key]]),
+  );
+  let requestBody;
+  let requestStartedAt;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(originalEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.DOKU_BASE_URL = "https://doku.test";
+  process.env.DOKU_CLIENT_ID = "client-test";
+  process.env.DOKU_SECRET_KEY = "secret-test";
+  globalThis.fetch = async (_url, options) => {
+    requestStartedAt = Date.now();
+    requestBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      response: { payment: { url: "https://pay.test" }, order: { invoice_number: "SP-1" } },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  const payment = await createCheckoutPayment({ orderNumber: "SP-1", trackingToken: "token", amount: 12000 });
+
+  assert.equal(requestBody.payment.payment_due_date, 15);
+  assert.ok(payment.expiresAt.getTime() >= requestStartedAt + 14 * 60 * 1000);
+  assert.ok(payment.expiresAt.getTime() <= requestStartedAt + 15 * 60 * 1000 + 1000);
 });

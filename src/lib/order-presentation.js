@@ -40,6 +40,13 @@ export function canCancelCashOrder(order) {
   return order.status === "DITERIMA" && order.payment?.method === "Tunai";
 }
 
+export function getCancellationReasonError(reason) {
+  const length = typeof reason === "string" ? reason.trim().length : 0;
+  if (length < 3) return "Alasan pembatalan minimal 3 karakter.";
+  if (length > 500) return "Alasan pembatalan maksimal 500 karakter.";
+  return "";
+}
+
 export function filterOrders(orders, query, filter) {
   const search = query.trim().toLocaleLowerCase("id");
   return orders.filter((order) => {

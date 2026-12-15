@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { authFetch } from "@/lib/client-auth";
+import { authFetch, clearTabSession } from "@/lib/client-auth";
 import ShowMore from "./show-more";
 import "./inventory-panel.css";
 
@@ -57,9 +57,19 @@ export default function InventoryPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "release-expired" }),
       });
+      if (expiryResponse.status === 401 || expiryResponse.status === 403) {
+        clearTabSession();
+        router.replace("/login");
+        return;
+      }
       const expiryResult = await expiryResponse.json();
       if (!expiryResponse.ok) throw new Error(expiryResult.error || "Status pesanan kedaluwarsa gagal diperbarui.");
       const response = await authFetch(`/api/admin/inventory?date=${encodeURIComponent(date)}`, { cache: "no-store" });
+      if (response.status === 401 || response.status === 403) {
+        clearTabSession();
+        router.replace("/login");
+        return;
+      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Data persediaan gagal dimuat.");
       if (requestId !== requestSequence.current) return;
@@ -71,7 +81,7 @@ export default function InventoryPanel() {
     } finally {
       if (requestId === requestSequence.current) setLoading(false);
     }
-  }, [date]);
+  }, [date, router]);
 
   useEffect(() => {
     const start = window.setTimeout(load, 0);

@@ -4,6 +4,13 @@ const jakartaDateFormatter = new Intl.DateTimeFormat("en-CA", {
   month: "2-digit",
   day: "2-digit",
 });
+const jakartaTimeFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 export function getJakartaDateKey(value = new Date()) {
   const date = value instanceof Date ? value : new Date(value);
@@ -11,6 +18,30 @@ export function getJakartaDateKey(value = new Date()) {
   const parts = jakartaDateFormatter.formatToParts(date);
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${values.year}-${values.month}-${values.day}`;
+}
+
+export function getMillisecondsUntilJakartaMidnight(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) throw new Error("Tanggal tidak valid");
+  const dateParts = jakartaDateFormatter.formatToParts(date);
+  const dateValues = Object.fromEntries(dateParts.map((part) => [part.type, Number(part.value)]));
+  const parts = jakartaTimeFormatter.formatToParts(date);
+  const values = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]));
+  const currentJakartaTime = Date.UTC(
+    dateValues.year,
+    dateValues.month - 1,
+    dateValues.day,
+    values.hour,
+    values.minute,
+    values.second,
+    date.getUTCMilliseconds(),
+  );
+  const nextMidnight = Date.UTC(
+    dateValues.year,
+    dateValues.month - 1,
+    dateValues.day + 1,
+  );
+  return nextMidnight - currentJakartaTime;
 }
 
 function shiftDate(date, amount) {

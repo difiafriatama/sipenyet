@@ -1,5 +1,6 @@
 import { updateOrderStatus } from "@/lib/store";
 import { getSession } from "@/lib/auth";
+import { getCancellationReasonError } from "@/lib/order-presentation";
 
 export async function PATCH(request, { params }) {
   const session = await getSession(request);
@@ -15,7 +16,12 @@ export async function PATCH(request, { params }) {
     if (status === "DIBATALKAN" && session.role !== "ADMIN") {
       return Response.json({ error: "Hanya Admin yang dapat membatalkan pesanan" }, { status: 403 });
     }
-    const order = await updateOrderStatus(id, status, reason, session.name);
+    const cancellationReason = typeof reason === "string" ? reason.trim() : "";
+    if (status === "DIBATALKAN") {
+      const reasonError = getCancellationReasonError(cancellationReason);
+      if (reasonError) return Response.json({ error: reasonError }, { status: 400 });
+    }
+    const order = await updateOrderStatus(id, status, status === "DIBATALKAN" ? cancellationReason : reason, session.name);
     return Response.json({ order });
   } catch (error) {
     return Response.json({ error: error.message }, { status: 400 });

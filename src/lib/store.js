@@ -22,7 +22,8 @@ export async function getOrders() {
     SELECT o."id", o."number", o."serviceType", o."tableNumber", o."note",
            o."status", o."cancellationReason", o."trackingToken", o."createdAt", o."updatedAt",
            p."method", p."amount", p."status" AS "paymentStatus",
-           pt."gatewayId", pt."status" AS "transactionStatus", pt."payload", pt."expiresAt"
+           pt."gatewayId", pt."status" AS "transactionStatus", pt."payload", pt."expiresAt",
+           pt."updatedAt" AS "transactionUpdatedAt"
     FROM "Order" o
     LEFT JOIN "Payment" p ON p."orderId" = o."id"
     LEFT JOIN "PaymentTransaction" pt ON pt."paymentId" = p."id"
@@ -64,6 +65,7 @@ export async function getOrders() {
       transactionId: order.gatewayId,
       transactionStatus: order.transactionStatus,
       expiresAt: order.expiresAt,
+      transactionUpdatedAt: order.transactionUpdatedAt,
       qrContent: order.payload?.qr_string || order.payload?.qrContent || order.payload?.qr_code || order.payload?.qrCode || order.payload?.data?.qr_string || order.payload?.data?.qrCode || null,
       paymentUrl: order.payload?.response?.payment?.url || order.payload?.payment?.url || null,
     },
@@ -326,7 +328,7 @@ export async function expireUnpaidQrisOrders(orderId = null) {
           (pt."id" IS NULL AND o."createdAt" <= $1::timestamptz - INTERVAL '15 minutes')
           OR (
             pt."id" IS NOT NULL
-            AND COALESCE(pt."expiresAt",pt."createdAt" + INTERVAL '60 minutes') <= $2::timestamp
+            AND COALESCE(pt."expiresAt",pt."createdAt" + INTERVAL '15 minutes') <= $2::timestamp
           )
         )
         AND ($3::text IS NULL OR o."id"=$3)
@@ -634,23 +636,59 @@ export async function saveOperation(type, payload) {
     }
   }
   if (type === "closings") {
-    const startAt = `${payload.date}T00:00:00.000+07:00`;
-    const endAt = `${payload.date}T23:59:59.999+07:00`;
-    const salesResult = await pool.query(`
-      SELECT COALESCE(SUM(p."amount"),0) AS total
-      FROM "Order" o JOIN "Payment" p ON p."orderId"=o."id"
-      WHERE p."status"='DIBAYAR'
-        AND o."createdAt" BETWEEN $1::timestamptz AND $2::timestamptz
-    `, [startAt, endAt]);
-    const expenseResult = await pool.query(`
-      SELECT COALESCE(SUM("amount"),0) AS total
-      FROM "OperationalExpense" WHERE "date"::date=$1::date
-    `, [payload.date]);
-    const sales = Number(salesResult.rows[0].total);
-    const expenses = Number(expenseResult.rows[0].total);
-    const result = await pool.query(`INSERT INTO "DailyClosing" ("id","date","sales","expenses","net","note") VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [randomUUID(), payload.date, sales, expenses, sales - expenses, payload.note || null]);
-    await logAudit("CLOSING", "Melakukan closing harian");
-    return result.rows[0];
+    const date = String(payload.date || "");
+    const [year, month, day] = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.split("-").map(Number) : [];
+    const parsedDate = year && month && day ? new Date(Date.UTC(year, month - 1, day)) : null;
+    if (!parsedDate || parsedDate.getUTCFullYear() !== year || parsedDate.getUTCMonth() !== month - 1 || parsedDate.getUTCDate() !== day) {
+      throw new Error("Tanggal closing tidak valid.");
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`daily-closing:${date}`]);
+      const existing = await client.query(`
+        SELECT "id","date","sales","expenses","net","note","createdAt"
+        FROM "DailyClosing"
+        WHERE "date"=$1::date
+        ORDER BY "createdAt" DESC
+        LIMIT 1
+      `, [date]);
+      if (existing.rowCount) {
+        await client.query("COMMIT");
+        return existing.rows[0];
+      }
+
+      const salesResult = await client.query(`
+        SELECT COALESCE(SUM(p."amount"),0) AS total
+        FROM "Order" o JOIN "Payment" p ON p."orderId"=o."id"
+        WHERE p."status"='DIBAYAR'
+          AND o."createdAt" >= ($1::date::timestamp AT TIME ZONE 'Asia/Jakarta')
+          AND o."createdAt" < (($1::date + 1)::timestamp AT TIME ZONE 'Asia/Jakarta')
+      `, [date]);
+      const expenseResult = await client.query(`
+        SELECT COALESCE(SUM("amount"),0) AS total
+        FROM "OperationalExpense" WHERE "date"::date=$1::date
+      `, [date]);
+      const sales = Number(salesResult.rows[0].total);
+      const expenses = Number(expenseResult.rows[0].total);
+      const result = await client.query(`
+        INSERT INTO "DailyClosing" ("id","date","sales","expenses","net","note")
+        VALUES ($1,$2,$3,$4,$5,$6)
+        RETURNING *
+      `, [randomUUID(), date, sales, expenses, sales - expenses, payload.note || null]);
+      await client.query(`
+        INSERT INTO "AuditLog" ("id","action","detail","createdAt")
+        VALUES ($1,'CLOSING','Melakukan closing harian',$2)
+      `, [randomUUID(), new Date()]);
+      await client.query("COMMIT");
+      return result.rows[0];
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
   if (type === "users") {
     if (payload.id) {

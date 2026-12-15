@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell } from "lucide-react";
+import { ChefHat, Clock3, CheckCircle2, Volume2, VolumeX, Mic, RotateCcw, LogOut, Bell, X } from "lucide-react";
 import { authFetch, clearTabSession, getTabRole } from "@/lib/client-auth";
 
 function dayKey(date) {
@@ -19,6 +19,9 @@ export default function KitchenPage() {
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeError, setNoticeError] = useState(false);
+  const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const geminiAudioRef = useRef(null);
   const playbackTokenRef = useRef(0);
@@ -86,10 +89,29 @@ export default function KitchenPage() {
     return () => { window.clearTimeout(timerLoad); clearInterval(timer); };
   }, [router]);
 
+  useEffect(() => {
+    if (!logoutConfirm) return;
+    function closeOnEscape(event) {
+      if (event.key === "Escape" && !loggingOut) setLogoutConfirm(false);
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [logoutConfirm, loggingOut]);
+
   async function logout() {
-    await authFetch("/api/auth/logout", { method: "POST" });
-    clearTabSession();
-    router.replace("/login");
+    setLoggingOut(true);
+    setLogoutError("");
+    try {
+      const response = await authFetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Gagal keluar dari akun dapur.");
+      clearTabSession();
+      setLogoutConfirm(false);
+      router.replace("/login");
+    } catch (error) {
+      setLogoutError(error.message || "Gagal menghubungi server. Coba lagi.");
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   function toggleVoice() {
@@ -277,7 +299,7 @@ export default function KitchenPage() {
     <main className="kitchen-shell">
       <header className="kitchen-header">
         <div className="brand"><div className="brand-mark"><img src="/sipenyet-logo.webp" alt="Logo SIPENYET" /></div><div><strong>SIPENYET</strong><span>Dashboard Dapur</span></div></div>
-        <div className="kitchen-actions"><button className={voice ? "voice-active" : ""} onClick={toggleVoice}>{voice ? <Volume2 size={19} /> : <VolumeX size={19} />}Suara {voice ? "Aktif" : "Off"}</button><button onClick={logout}><LogOut size={18} />Keluar</button></div>
+        <div className="kitchen-actions"><button className={voice ? "voice-active" : ""} onClick={toggleVoice}>{voice ? <Volume2 size={19} /> : <VolumeX size={19} />}Suara {voice ? "Aktif" : "Off"}</button><button onClick={() => { setLogoutError(""); setLogoutConfirm(true); }}><LogOut size={18} />Keluar</button></div>
       </header>
       <div className="kitchen-content">
         <div className="kitchen-stat-grid">
@@ -364,6 +386,27 @@ export default function KitchenPage() {
           );
         })()}
       </div>
+      {logoutConfirm && (
+        <div
+          className="modal-backdrop kitchen-logout-backdrop"
+          role="presentation"
+          onMouseDown={(event) => event.target === event.currentTarget && !loggingOut && setLogoutConfirm(false)}
+        >
+          <section className="kitchen-logout-modal" role="alertdialog" aria-modal="true" aria-labelledby="kitchen-logout-title" aria-describedby="kitchen-logout-message">
+            <header>
+              <span className="kitchen-logout-icon"><LogOut size={16} /></span>
+              <h2 id="kitchen-logout-title">Keluar dari Dashboard Dapur?</h2>
+              <button type="button" aria-label="Tutup" disabled={loggingOut} onClick={() => setLogoutConfirm(false)}><X size={16} /></button>
+            </header>
+            <p id="kitchen-logout-message">Sesi dapur saat ini akan diakhiri dan Anda harus masuk kembali untuk memantau antrean pesanan.</p>
+            {logoutError && <p className="kitchen-logout-error" role="alert">{logoutError}</p>}
+            <div className="kitchen-logout-actions">
+              <button type="button" disabled={loggingOut} onClick={() => setLogoutConfirm(false)}>Batal</button>
+              <button type="button" className="confirm-logout" disabled={loggingOut} onClick={logout}>{loggingOut ? "Keluar..." : "Keluar"}</button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
